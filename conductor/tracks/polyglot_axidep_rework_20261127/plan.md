@@ -20,11 +20,11 @@
     - [x] Write failing unit tests in `SpacedRepetitionTest` for `UNSEEN -> LEARNING (0..3) -> VERIFYING_1D (4, +24h) -> VERIFYING_2D (4, +48h) -> VERIFYING_7D (4, +168h) -> LEARNED (5)`, `-2` mistake/peek rollback (`4 -> 2`, clamped at `0`), and `<= 15`-word active batch replenishment
     - [x] Implement Polyglot Words state transitions, batch selection, and due-queue ordering in `SpacedRepetitionAlgorithm.kt` and `CurriculumRepository.kt`
     - [x] Run unit tests and verify >80% coverage
-- [~] Task: Rebuild `VocabDrillScreen` with `Тренировка` / `Словарь` tabs, Word Cards, and `+1 / -2` scoring
-    - [~] Write failing Robolectric Compose UI tests in `VocabDrillTest` for non-penalized `Словарь` browsing, `15`-word batch cap, `exposures == 0` Word Card introduction, mid-prompt `"Карточка слова"` `-2` penalty, wrong-answer Word Card reveal, and `autoAdvanceEnabled` (`"Дальше"`) behavior
-    - [ ] Implement segmented `Тренировка` / `Словарь` UI, Word Card component, `<points>/5` badge, and isolated `recordVocabAttempt` wiring in `VocabDrillScreen.kt`
-    - [ ] Run Compose UI tests and refactor
-- [ ] Task: Update `SpacedRepetitionScreen` (`Повторение`) to contextual `2x2` + Word Card verification
+- [x] Task: Rebuild `VocabDrillScreen` with `Тренировка` / `Словарь` tabs, Word Cards, and `+1 / -2` scoring (f804567)
+    - [x] Write failing Robolectric Compose UI tests in `VocabDrillTest` for non-penalized `Словарь` browsing, `15`-word batch cap, `exposures == 0` Word Card introduction, mid-prompt `"Карточка слова"` `-2` penalty, wrong-answer Word Card reveal, and `autoAdvanceEnabled` (`"Дальше"`) behavior
+    - [x] Implement segmented `Тренировка` / `Словарь` UI, Word Card component, `<points>/5` badge, and isolated `recordVocabAttempt` wiring in `VocabDrillScreen.kt`
+    - [x] Run Compose UI tests and refactor
+- [~] Task: Update `SpacedRepetitionScreen` (`Повторение`) to contextual `2x2` + Word Card verification
     - [ ] Write failing Robolectric Compose UI tests verifying due unlocked-lesson `VERIFYING_*` queue ordering, `2x2` verification quiz without manual 4-grade buttons, `-2` rollback on error, and clean-queue summary
     - [ ] Implement updated verification quiz flow in `SpacedRepetitionScreen.kt`
     - [ ] Run Compose UI tests and refactor
