@@ -238,17 +238,12 @@ class VocabDrillTest {
         composeRule.waitUntil(timeoutMillis = 5_000) {
             ShadowLooper.idleMainLooper()
             runBlocking(Dispatchers.IO) {
-                db.lessonDao().getLessonById(lesson.id)?.correctAnswersInLast100 == 1
-            }
-        }
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            ShadowLooper.idleMainLooper()
-            runBlocking(Dispatchers.IO) {
-                db.srsDao().getSrsItemById(item1.id) != null
+                db.srsDao().getSrsItemById(item1.id)?.lastReviewedAt != null
             }
         }
         val srsEntry = runBlocking(Dispatchers.IO) { db.srsDao().getSrsItemById(item1.id) }
         org.junit.Assert.assertNotNull(srsEntry)
+        assertEquals(0, runBlocking(Dispatchers.IO) { db.lessonDao().getLessonById(lesson.id)!!.totalAnswersInLast100 })
 
         // Act - advance 500ms delay
         page.advanceDelay(550L)
@@ -302,14 +297,16 @@ class VocabDrillTest {
             .assertProgressDisplayed("100.0% (2 / 2)")
             .advanceDelay(550L)
 
-        // Assert - completion view and 2 DB answers
+        // Assert - completion view and vocab drill isolated from sentence lesson_answers
         page.assertCompletionViewDisplayed(expectedTotal = 2)
         composeRule.waitUntil(timeoutMillis = 5_000) {
             ShadowLooper.idleMainLooper()
             runBlocking(Dispatchers.IO) {
-                db.lessonDao().getLessonById(lesson.id)?.correctAnswersInLast100 == 2
+                db.srsDao().getSrsItemById(item1.id)?.lastReviewedAt != null &&
+                    db.srsDao().getSrsItemById(item2.id)?.lastReviewedAt != null
             }
         }
+        assertEquals(0, runBlocking(Dispatchers.IO) { db.lessonDao().getLessonById(lesson.id)!!.totalAnswersInLast100 })
     }
 
     // TC-004 (P1): Incorrect choice — 120ms haptic, re-queue to end, 800ms advance, eventual mastery
@@ -343,15 +340,16 @@ class VocabDrillTest {
         page.tapOption(firstDistractor)
             .advanceFrame()
 
-        // Assert - 120ms haptic, progress stays 0.0% (0 / 2), DB false recorded
+        // Assert - 120ms haptic, progress stays 0.0% (0 / 2), SRS updated without touching lesson_answers
         assertEquals(120L, vibratorShadow.milliseconds)
         page.assertProgressDisplayed("0.0% (0 / 2)")
         composeRule.waitUntil(timeoutMillis = 5_000) {
             ShadowLooper.idleMainLooper()
             runBlocking(Dispatchers.IO) {
-                db.lessonDao().getLessonById(lesson.id)?.totalAnswersInLast100 == 1
+                db.srsDao().getSrsItemById(firstItem.id)?.lastReviewedAt != null
             }
         }
+        assertEquals(0, runBlocking(Dispatchers.IO) { db.lessonDao().getLessonById(lesson.id)!!.totalAnswersInLast100 })
         assertEquals(0, runBlocking(Dispatchers.IO) { db.lessonDao().getLessonById(lesson.id)!!.correctAnswersInLast100 })
 
         // Act - advance 800ms to second item, answer second item correctly
@@ -421,11 +419,11 @@ class VocabDrillTest {
         composeRule.waitUntil(timeoutMillis = 5_000) {
             ShadowLooper.idleMainLooper()
             runBlocking(Dispatchers.IO) {
-                db.lessonDao().getLessonById(lesson.id)?.totalAnswersInLast100 == 2
+                db.srsDao().getSrsItemById(secondItem.id)?.lastReviewedAt != null
             }
         }
         val dbLesson = runBlocking(Dispatchers.IO) { db.lessonDao().getLessonById(lesson.id)!! }
-        assertEquals(1, dbLesson.correctAnswersInLast100)
+        assertEquals(0, dbLesson.totalAnswersInLast100)
     }
 
     // TC-006 (P0): Option taps ignored while selectedOption != null (T9, T10)
@@ -461,17 +459,17 @@ class VocabDrillTest {
             .tapOption(firstItem.sourceTranslation)
             .advanceFrame()
 
-        // Assert - progress incremented only once, DB recorded only once
+        // Assert - progress incremented only once, SRS recorded once, lesson_answers isolated
         page.assertProgressDisplayed("50.0% (1 / 2)")
         composeRule.waitUntil(timeoutMillis = 5_000) {
             ShadowLooper.idleMainLooper()
             runBlocking(Dispatchers.IO) {
-                db.lessonDao().getLessonById(lesson.id)?.totalAnswersInLast100 == 1
+                db.srsDao().getSrsItemById(firstItem.id)?.lastReviewedAt != null
             }
         }
         val dbLesson = runBlocking(Dispatchers.IO) { db.lessonDao().getLessonById(lesson.id)!! }
-        assertEquals(1, dbLesson.correctAnswersInLast100)
-        assertEquals(1, dbLesson.totalAnswersInLast100)
+        assertEquals(0, dbLesson.correctAnswersInLast100)
+        assertEquals(0, dbLesson.totalAnswersInLast100)
     }
 
     // TC-007 (P2): Replay target audio via vocab_pronounce_button with Latin script

@@ -110,32 +110,35 @@ class PolyglotFsrsAndMatrixMasteryTest {
     }
 
     @Test
-    fun `two-tier gates unlock next lesson at 70 percent and require all 4 conditions for MASTERED`() = runBlocking {
+    fun `classic polyglot 4_5 gate keeps next lesson locked at 70 percent and unlocks at 90 of 100`() = runBlocking {
         val l1 = LessonEntity("l1", 1, "L1", "Sub", "Focus", isUnlocked = true)
         val l2 = LessonEntity("l2", 2, "L2", "Sub", "Focus", isUnlocked = false)
         db.lessonDao().insertLessons(listOf(l1, l2))
-        db.vocabDao().insertVocabItems(listOf(VocabItemEntity("v1", "l1", "радити", "raditi", "работать", "Verb")))
-        db.srsDao().insertOrUpdate(
-            SrsReviewEntity("v1", "VOCAB", "l1", "радити", "работать", state = "REVIEW", stability = 4.0f)
-        )
-        // 7 correct, 3 wrong -> 70% practiceScore -> unlocks L2, but matrix incomplete so NOT MASTERED
+        // 7 correct, 3 wrong -> 70% accuracy, 0.35 / 5.0 -> must NOT unlock L2
         repeat(7) { db.lessonAnswerDao().insertAnswer(LessonAnswerEntity(lessonId = "l1", isCorrect = true)) }
         repeat(3) { db.lessonAnswerDao().insertAnswer(LessonAnswerEntity(lessonId = "l1", isCorrect = false)) }
 
         repository.evaluateTwoTierGates("l1")
-        assertTrue(db.lessonDao().getLessonById("l2")!!.isUnlocked)
+        assertFalse(db.lessonDao().getLessonById("l2")!!.isUnlocked)
         assertFalse(db.lessonDao().getLessonById("l1")!!.isCompleted)
         assertEquals("IN_PROGRESS", db.lessonDao().getLessonById("l1")!!.status)
 
-        // Complete all 9 matrix cells with >= 3 attempts, >= 80% accuracy, <= 12000ms latency
+        // Complete all 9 matrix cells with >= 3 attempts (diagnostic only, does not unlock or master without 90/100)
         for (coord in CurriculumRepository.ALL_MATRIX_COORDS) {
             repeat(3) {
                 repository.recordMatrixCellAttempt("l1", coord, isCorrect = true, latencyMs = 4_500L)
             }
         }
+        assertFalse(db.lessonDao().getLessonById("l1")!!.isCompleted)
+
+        // Reach 90 correct answers -> 4.5 / 5.0 -> completes L1 and unlocks L2
+        repeat(83) {
+            repository.recordSentenceAnswer("l1", isCorrect = true)
+        }
         val masteredL1 = db.lessonDao().getLessonById("l1")!!
         assertTrue(masteredL1.isCompleted)
         assertEquals("MASTERED", masteredL1.status)
+        assertTrue(db.lessonDao().getLessonById("l2")!!.isUnlocked)
     }
 
     @Test
@@ -232,20 +235,19 @@ class PolyglotFsrsAndMatrixMasteryTest {
     }
 
     @Test
-    fun `unlock gate requires MIN_PRACTICE_SAMPLE before unlocking next lesson at 70 percent`() = runBlocking {
+    fun `unlock gate requires 90 correct answers even when 5 sample accuracy is 80 percent`() = runBlocking {
         val l1 = LessonEntity("l1_min", 1, "L1", "Sub", "Focus", isUnlocked = true)
         val l2 = LessonEntity("l2_min", 2, "L2", "Sub", "Focus", isUnlocked = false)
         db.lessonDao().insertLessons(listOf(l1, l2))
 
-        // 1 correct answer -> 100% accuracy but below MIN_PRACTICE_SAMPLE (5) -> must NOT unlock L2
-        db.lessonAnswerDao().insertAnswer(LessonAnswerEntity(lessonId = "l1_min", isCorrect = true))
+        // 5 answers (4 correct, 1 wrong -> 80% sample accuracy, 0.2 / 5.0) -> must NOT unlock L2
+        repeat(4) { db.lessonAnswerDao().insertAnswer(LessonAnswerEntity(lessonId = "l1_min", isCorrect = true)) }
+        db.lessonAnswerDao().insertAnswer(LessonAnswerEntity(lessonId = "l1_min", isCorrect = false))
         repository.evaluateTwoTierGates("l1_min")
         assertFalse(db.lessonDao().getLessonById("l2_min")!!.isUnlocked)
 
-        // 4 more answers (3 correct, 1 wrong -> 4/5 = 80% >= 70% with sample == 5) -> unlocks L2
-        repeat(3) { db.lessonAnswerDao().insertAnswer(LessonAnswerEntity(lessonId = "l1_min", isCorrect = true)) }
-        db.lessonAnswerDao().insertAnswer(LessonAnswerEntity(lessonId = "l1_min", isCorrect = false))
-        repository.evaluateTwoTierGates("l1_min")
+        // 86 more correct answers -> 90/100 = 4.5 -> unlocks L2
+        repeat(86) { repository.recordSentenceAnswer("l1_min", isCorrect = true) }
         assertTrue(db.lessonDao().getLessonById("l2_min")!!.isUnlocked)
     }
 

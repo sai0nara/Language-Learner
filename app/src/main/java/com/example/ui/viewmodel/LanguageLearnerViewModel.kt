@@ -160,8 +160,7 @@ class LanguageLearnerViewModel(application: Application) : AndroidViewModel(appl
                 isFirstAttemptInSession = isFirstAttemptInSession
             )
             if (isFirstAttemptInSession) {
-                repository.recordAnswer(vocab.lessonId, isCorrect)
-                repository.evaluateTwoTierGates(vocab.lessonId)
+                repository.refreshLessonVocabProgress(vocab.lessonId)
             }
         }
     }
@@ -192,11 +191,11 @@ class LanguageLearnerViewModel(application: Application) : AndroidViewModel(appl
                 isFirstAttemptInSession = isFirstAttemptInSession
             )
             if (isFirstAttemptInSession) {
-                repository.recordAnswer(sentence.lessonId, isCorrect)
+                repository.recordSentenceAnswer(sentence.lessonId, isCorrect, isAssisted = grammarOpenedMidAttempt)
                 repository.recordMatrixCellAttempt(
                     lessonId = sentence.lessonId,
                     coordinateKey = sentence.matrixCoordinateKey(),
-                    isCorrect = isCorrect,
+                    isCorrect = isCorrect && !grammarOpenedMidAttempt,
                     latencyMs = latencyMs
                 )
             }
@@ -232,6 +231,18 @@ class LanguageLearnerViewModel(application: Application) : AndroidViewModel(appl
             repository.importCurriculum(result)
         }
         return result
+    }
+
+    fun resetLessonProgress(lessonId: String) {
+        viewModelScope.launch {
+            repository.resetLessonProgress(lessonId)
+        }
+    }
+
+    fun resetAllLearningProgress() {
+        viewModelScope.launch {
+            repository.resetAllLearningProgress()
+        }
     }
 
     fun resetToDefaults() {

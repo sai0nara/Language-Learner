@@ -85,12 +85,21 @@ class CurriculumRepository(private val db: AppDatabase) {
     }
 
     /**
-     * Records an answer (right or wrong) for the given lesson.
+     * Records a Sentence Practice attempt (assisted attempts grant 0 credit toward 4.5 / 5.0).
+     */
+    suspend fun recordSentenceAnswer(
+        lessonId: String,
+        isCorrect: Boolean,
+        isAssisted: Boolean = false
+    ): Float = recordAnswer(lessonId, isCorrect && !isAssisted)
+
+    /**
+     * Records an unassisted sentence answer (right or wrong) for the given lesson.
      * Keeps the last 100 answers, calculates score = (correctCount / 100) * 5.0.
-     * When score >= 4.5 (90+ correct out of 100), unlocks the next lesson.
+     * When score >= 4.5 (90+ correct out of 100), unlocks the next lesson permanently.
      */
     suspend fun recordAnswer(lessonId: String, isCorrect: Boolean): Float = withContext(Dispatchers.IO) {
-        if (db.lessonDao().getLessonById(lessonId) == null) return@withContext 0f
+        val current = db.lessonDao().getLessonById(lessonId) ?: return@withContext 0f
         // 1. Record answer in history
         db.lessonAnswerDao().insertAnswer(
             LessonAnswerEntity(lessonId = lessonId, isCorrect = isCorrect)
@@ -105,7 +114,7 @@ class CurriculumRepository(private val db: AppDatabase) {
         val totalCount = recentAnswers.size
 
         // Total count of right answers divided by 100 and multiplied by 5
-        val score = (correctCount.toFloat() / 100f) * 5.0f
+        val score = ((correctCount.toFloat() / 100f) * 5.0f).coerceIn(0f, 5.0f)
         val isCompleted = score >= 4.5f
 
         db.lessonDao().updateGradeStats(
@@ -116,12 +125,27 @@ class CurriculumRepository(private val db: AppDatabase) {
             total = totalCount
         )
 
-        // If grade is 4.5 or higher, unlock the next lesson
+        val updatedStatus = when {
+            isCompleted -> LessonStatus.MASTERED.name
+            !current.isUnlocked -> LessonStatus.LOCKED.name
+            totalCount > 0 -> LessonStatus.IN_PROGRESS.name
+            else -> LessonStatus.AVAILABLE.name
+        }
+        db.lessonDao().updatePolyglotProgress(
+            id = lessonId,
+            status = updatedStatus,
+            completed = isCompleted,
+            unlocked = current.isUnlocked,
+            vocabMastery = current.vocabMastery,
+            practiceScore = if (totalCount > 0) correctCount.toFloat() / totalCount.toFloat() else 0f,
+            unresolvedLapses = current.unresolvedLapses,
+            medianAssemblyMs = current.medianAssemblyMs,
+            matrixStatsJson = current.matrixStatsJson
+        )
+
+        // If grade is 4.5 or higher, permanently unlock the next lesson
         if (isCompleted) {
-            val current = db.lessonDao().getLessonById(lessonId)
-            if (current != null) {
-                db.lessonDao().unlockLessonByOrder(current.orderIndex + 1)
-            }
+            db.lessonDao().unlockLessonByOrder(current.orderIndex + 1)
         }
 
         score
@@ -232,14 +256,16 @@ class CurriculumRepository(private val db: AppDatabase) {
 
     private suspend fun evaluateTwoTierGatesInternal(lesson: LessonEntity) {
         val vocabItems = db.vocabDao().getVocabForLessonSync(lesson.id)
-        val srsItems = db.srsDao().getSrsItemsByLessonSync(lesson.id)
-        val vocabMastery = if (vocabItems.isEmpty()) {
-            lesson.vocabMastery
+        val srsItems = db.srsDao().getSrsItemsByLessonSync(lesson.id).filter { it.itemType == "VOCAB" }
+        val totalPoints = srsItems.sumOf { it.points.coerceIn(0, 5) }
+        val vocabLearnedPercent = if (vocabItems.isEmpty()) {
+            0
         } else {
-            val stableCount = srsItems.count { it.itemType == "VOCAB" && it.state == "REVIEW" && it.stability >= 3f }
-            stableCount.toFloat() / vocabItems.size.toFloat()
+            kotlin.math.round((totalPoints.toDouble() / (vocabItems.size * 5.0)) * 100.0)
+                .toInt()
+                .coerceIn(0, 100)
         }
-        val unresolvedLapses = srsItems.count { it.state == "RELEARNING" }
+        val vocabMastery = vocabLearnedPercent / 100f
 
         val recent = db.lessonAnswerDao().getRecentAnswers(lesson.id, limit = 100)
         val practiceScore = if (recent.isEmpty()) {
@@ -247,12 +273,14 @@ class CurriculumRepository(private val db: AppDatabase) {
         } else {
             recent.count { it.isCorrect }.toFloat() / recent.size.toFloat()
         }
+        val rollingScore = if (recent.isEmpty()) {
+            lesson.masteryScore
+        } else {
+            (recent.count { it.isCorrect }.toFloat() / 100f) * 5.0f
+        }
+        val isCompleted = rollingScore >= 4.5f
 
         val matrixMap = parseMatrixStats(lesson.matrixStatsJson)
-        val allNineMastered = ALL_MATRIX_COORDS.all { coord ->
-            val stat = matrixMap[coord]
-            stat != null && stat.attempts >= 3 && stat.accuracy >= 0.80f
-        }
         val medianLatency = if (matrixMap.isEmpty()) {
             lesson.medianAssemblyMs
         } else {
@@ -260,19 +288,13 @@ class CurriculumRepository(private val db: AppDatabase) {
             if (sorted.isEmpty()) 0L else sorted[sorted.size / 2]
         }
 
-        val isMastered = vocabMastery >= 0.85f &&
-            allNineMastered &&
-            unresolvedLapses == 0 &&
-            medianLatency in 1L..12_000L
-
-        val unlockNext = (recent.size >= MIN_PRACTICE_SAMPLE && practiceScore >= 0.70f) || lesson.masteryScore >= 4.5f
-        if (unlockNext) {
+        if (isCompleted) {
             db.lessonDao().unlockLessonByOrder(lesson.orderIndex + 1)
         }
 
         val newStatus = when {
-            isMastered -> LessonStatus.MASTERED.name
             !lesson.isUnlocked -> LessonStatus.LOCKED.name
+            isCompleted -> LessonStatus.MASTERED.name
             recent.isNotEmpty() || matrixMap.isNotEmpty() -> LessonStatus.IN_PROGRESS.name
             else -> LessonStatus.AVAILABLE.name
         }
@@ -280,14 +302,41 @@ class CurriculumRepository(private val db: AppDatabase) {
         db.lessonDao().updatePolyglotProgress(
             id = lesson.id,
             status = newStatus,
-            completed = isMastered || (lesson.masteryScore >= 4.5f),
+            completed = isCompleted,
             unlocked = lesson.isUnlocked,
             vocabMastery = vocabMastery,
             practiceScore = practiceScore,
-            unresolvedLapses = unresolvedLapses,
+            unresolvedLapses = 0,
             medianAssemblyMs = medianLatency,
             matrixStatsJson = lesson.matrixStatsJson
         )
+        db.lessonDao().updateVocabProgress(lesson.id, vocabLearnedPercent, vocabMastery)
+    }
+
+    suspend fun refreshLessonVocabProgress(lessonId: String): Int = withContext(Dispatchers.IO) {
+        val vocabItems = db.vocabDao().getVocabForLessonSync(lessonId)
+        val srsItems = db.srsDao().getSrsItemsByLessonSync(lessonId).filter { it.itemType == "VOCAB" }
+        val totalPoints = srsItems.sumOf { it.points.coerceIn(0, 5) }
+        val percent = if (vocabItems.isEmpty()) {
+            0
+        } else {
+            kotlin.math.round((totalPoints.toDouble() / (vocabItems.size * 5.0)) * 100.0)
+                .toInt()
+                .coerceIn(0, 100)
+        }
+        db.lessonDao().updateVocabProgress(lessonId, percent, percent / 100f)
+        percent
+    }
+
+    suspend fun resetLessonProgress(lessonId: String) = withContext(Dispatchers.IO) {
+        db.lessonAnswerDao().clearAnswersForLesson(lessonId)
+        db.lessonDao().resetLessonProgress(lessonId)
+    }
+
+    suspend fun resetAllLearningProgress(nowMs: Long = System.currentTimeMillis()) = withContext(Dispatchers.IO) {
+        db.lessonAnswerDao().clearAllAnswers()
+        db.lessonDao().resetAllLearningProgress()
+        db.srsDao().resetAllWordProgress(nowMs)
     }
 
     fun getWeakMatrixCoordinates(lesson: LessonEntity): Set<String> =
