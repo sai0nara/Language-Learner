@@ -5,12 +5,12 @@
     - [x] Write failing unit and Room persistence tests for `SrsReviewEntity` (`0–5` point fields, `UNSEEN` default), `LessonEntity` (`paradigmJson`), `ExamSessionEntity` / `ExamDao`, and `CurriculumImporter` / `importCurriculum` seeding
     - [x] Implement schema updates in `Entities.kt`, `ExamDao.kt`, `SrsDao.kt`, `LessonDao.kt`, `AppDatabase.kt` (`version = 6`, `fallbackToDestructiveMigration()`), and `CurriculumImporter.kt`
     - [x] Run unit tests and refactor for clarity and >80% coverage
-- [~] Task: Implement `TrainerSettingsRepository` and selectable theme accent palettes
-    - [~] Write failing unit tests for `TrainerSettingsRepository` (`SharedPreferences` persistence across restarts for `autoCheckEnabled`, `autoAdvanceEnabled`, `inputDifficultyMode`, `speakSelectedWordsEnabled`, `speakFullSentenceEnabled`, `isDarkTheme`, `accentPalette`)
-    - [ ] Implement `TrainerSettingsRepository` and wire `accentPalette` + `isDarkTheme` into `LanguageLearnerViewModel`, `Theme.kt`, and `MainActivity.kt`
-    - [ ] Run unit tests and verify >80% coverage
-- [ ] Task: Enforce strict `4.5 / 5.0` rolling-100 sentence gate, vocab score isolation, and progress reset
-    - [ ] Write failing unit tests in `CurriculumProgressionTest` verifying `90/100` (`4.5`) unlock threshold without `70%` early-unlock shortcuts, assisted-attempt `isCorrect = false` recording, vocab isolation from `lesson_answers`, `vocabLearnedPercent` calculation, and per-lesson / full-course progress reset
+- [x] Task: Implement `TrainerSettingsRepository` and selectable theme accent palettes (f67e080)
+    - [x] Write failing unit tests for `TrainerSettingsRepository` (`SharedPreferences` persistence across restarts for `autoCheckEnabled`, `autoAdvanceEnabled`, `inputDifficultyMode`, `speakSelectedWordsEnabled`, `speakFullSentenceEnabled`, `isDarkTheme`, `accentPalette`)
+    - [x] Implement `TrainerSettingsRepository` and wire `accentPalette` + `isDarkTheme` into `LanguageLearnerViewModel`, `Theme.kt`, and `MainActivity.kt`
+    - [x] Run unit tests and verify >80% coverage
+- [~] Task: Enforce strict `4.5 / 5.0` rolling-100 sentence gate, vocab score isolation, and progress reset
+    - [~] Write failing unit tests in `CurriculumProgressionTest` verifying `90/100` (`4.5`) unlock threshold without `70%` early-unlock shortcuts, assisted-attempt `isCorrect = false` recording, vocab isolation from `lesson_answers`, `vocabLearnedPercent` calculation, and per-lesson / full-course progress reset
     - [ ] Implement updated progression, `vocabLearnedPercent`, `resetLessonProgress(lessonId)`, and `resetAllLearningProgress()` in `CurriculumRepository.kt` and `LanguageLearnerViewModel.kt`
     - [ ] Run unit tests and refactor
 - [ ] Task: Conductor - User Manual Verification 'Phase 1: Schema Evolution, Trainer Settings & Classic Polyglot Progression' (Protocol in workflow.md)
