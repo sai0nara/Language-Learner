@@ -24,10 +24,10 @@
     - [x] Write failing Robolectric Compose UI tests in `VocabDrillTest` for non-penalized `Словарь` browsing, `15`-word batch cap, `exposures == 0` Word Card introduction, mid-prompt `"Карточка слова"` `-2` penalty, wrong-answer Word Card reveal, and `autoAdvanceEnabled` (`"Дальше"`) behavior
     - [x] Implement segmented `Тренировка` / `Словарь` UI, Word Card component, `<points>/5` badge, and isolated `recordVocabAttempt` wiring in `VocabDrillScreen.kt`
     - [x] Run Compose UI tests and refactor
-- [~] Task: Update `SpacedRepetitionScreen` (`Повторение`) to contextual `2x2` + Word Card verification
-    - [ ] Write failing Robolectric Compose UI tests verifying due unlocked-lesson `VERIFYING_*` queue ordering, `2x2` verification quiz without manual 4-grade buttons, `-2` rollback on error, and clean-queue summary
-    - [ ] Implement updated verification quiz flow in `SpacedRepetitionScreen.kt`
-    - [ ] Run Compose UI tests and refactor
+- [x] Task: Update `SpacedRepetitionScreen` (`Повторение`) to contextual `2x2` + Word Card verification (c7de029)
+    - [x] Write failing Robolectric Compose UI tests verifying due unlocked-lesson `VERIFYING_*` queue ordering, `2x2` verification quiz without manual 4-grade buttons, `-2` rollback on error, and clean-queue summary
+    - [x] Implement updated verification quiz flow in `SpacedRepetitionScreen.kt`
+    - [x] Run Compose UI tests and refactor
 - [ ] Task: Conductor - User Manual Verification 'Phase 2: Polyglot Words 0–5 Point Ladder, Browsable Словарь & 1d -> 2d -> 7d Verification' (Protocol in workflow.md)
 
 ## Phase 3: Endless Sentence Trainer, `"Ой, ошибся"` Undo, Auto-Check/Advance & Context-Synced `3x3` Hints
