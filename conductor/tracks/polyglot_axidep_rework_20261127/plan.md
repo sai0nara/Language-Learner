@@ -16,12 +16,12 @@
 - [x] Task: Conductor - User Manual Verification 'Phase 1: Schema Evolution, Trainer Settings & Classic Polyglot Progression' (Protocol in workflow.md)
 
 ## Phase 2: Polyglot Words `0–5` Point Ladder, Browsable `Словарь` & `1d -> 2d -> 7d` Verification
-- [~] Task: Replace FSRS v5 in `SpacedRepetitionAlgorithm` with deterministic Polyglot Words state machine
-    - [~] Write failing unit tests in `SpacedRepetitionTest` for `UNSEEN -> LEARNING (0..3) -> VERIFYING_1D (4, +24h) -> VERIFYING_2D (4, +48h) -> VERIFYING_7D (4, +168h) -> LEARNED (5)`, `-2` mistake/peek rollback (`4 -> 2`, clamped at `0`), and `<= 15`-word active batch replenishment
-    - [ ] Implement Polyglot Words state transitions, batch selection, and due-queue ordering in `SpacedRepetitionAlgorithm.kt` and `CurriculumRepository.kt`
-    - [ ] Run unit tests and verify >80% coverage
-- [ ] Task: Rebuild `VocabDrillScreen` with `Тренировка` / `Словарь` tabs, Word Cards, and `+1 / -2` scoring
-    - [ ] Write failing Robolectric Compose UI tests in `VocabDrillTest` for non-penalized `Словарь` browsing, `15`-word batch cap, `exposures == 0` Word Card introduction, mid-prompt `"Карточка слова"` `-2` penalty, wrong-answer Word Card reveal, and `autoAdvanceEnabled` (`"Дальше"`) behavior
+- [x] Task: Replace FSRS v5 in `SpacedRepetitionAlgorithm` with deterministic Polyglot Words state machine (e12716a)
+    - [x] Write failing unit tests in `SpacedRepetitionTest` for `UNSEEN -> LEARNING (0..3) -> VERIFYING_1D (4, +24h) -> VERIFYING_2D (4, +48h) -> VERIFYING_7D (4, +168h) -> LEARNED (5)`, `-2` mistake/peek rollback (`4 -> 2`, clamped at `0`), and `<= 15`-word active batch replenishment
+    - [x] Implement Polyglot Words state transitions, batch selection, and due-queue ordering in `SpacedRepetitionAlgorithm.kt` and `CurriculumRepository.kt`
+    - [x] Run unit tests and verify >80% coverage
+- [~] Task: Rebuild `VocabDrillScreen` with `Тренировка` / `Словарь` tabs, Word Cards, and `+1 / -2` scoring
+    - [~] Write failing Robolectric Compose UI tests in `VocabDrillTest` for non-penalized `Словарь` browsing, `15`-word batch cap, `exposures == 0` Word Card introduction, mid-prompt `"Карточка слова"` `-2` penalty, wrong-answer Word Card reveal, and `autoAdvanceEnabled` (`"Дальше"`) behavior
     - [ ] Implement segmented `Тренировка` / `Словарь` UI, Word Card component, `<points>/5` badge, and isolated `recordVocabAttempt` wiring in `VocabDrillScreen.kt`
     - [ ] Run Compose UI tests and refactor
 - [ ] Task: Update `SpacedRepetitionScreen` (`Повторение`) to contextual `2x2` + Word Card verification
