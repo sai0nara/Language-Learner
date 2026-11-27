@@ -3,7 +3,6 @@ package com.example.ui.screens
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -12,8 +11,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,19 +24,31 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,11 +69,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.LessonEntity
+import com.example.data.model.SrsReviewEntity
 import com.example.data.model.VocabItemEntity
+import com.example.srs.SpacedRepetitionAlgorithm
 import com.example.ui.theme.ErrorCoral
 import com.example.ui.theme.SuccessEmerald
 import com.example.ui.viewmodel.LanguageLearnerViewModel
@@ -68,6 +82,7 @@ import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 @Composable
 fun VocabDrillScreen(
@@ -78,44 +93,128 @@ fun VocabDrillScreen(
     val context = LocalContext.current
     val vibrator = remember { context.getSystemService(Vibrator::class.java) }
     val rawVocabList by viewModel.activeVocab.collectAsStateWithLifecycle()
+    val activeLessonSrs by viewModel.activeLessonSrs.collectAsStateWithLifecycle()
+    val settings by viewModel.trainerSettings.collectAsStateWithLifecycle()
 
     val scope = rememberCoroutineScope()
     val moshi = remember { Moshi.Builder().build() }
     val stringListType = remember { Types.newParameterizedType(List::class.java, String::class.java) }
     val stringListAdapter = remember { moshi.adapter<List<String>>(stringListType) }
 
-    // Active drill queue (allows missed items to be re-appended)
-    val drillQueue = remember { mutableStateListOf<VocabItemEntity>() }
-    var currentIndex by remember { mutableIntStateOf(0) }
+    var selectedTabIndex by remember { mutableIntStateOf(0) }
+    var searchQuery by remember { mutableStateOf("") }
+
+    // Ordered IDs in the current <=15-word batch
+    val batchOrderIds = remember { mutableStateListOf<String>() }
+    var freePracticeMode by remember { mutableStateOf(false) }
     var selectedOption by remember { mutableStateOf<String?>(null) }
     var isCorrectState by remember { mutableStateOf<Boolean?>(null) }
-    var isCompleted by remember { mutableStateOf(false) }
-    var correctCount by remember { mutableIntStateOf(0) }
-    var initialTotal by remember { mutableIntStateOf(0) }
-    var cardStartMs by remember { mutableStateOf(System.currentTimeMillis()) }
-    val attemptedIdsInSession = remember { mutableSetOf<String>() }
+    var awaitingNextStep by remember { mutableStateOf(false) }
+    var showingWordCard by remember { mutableStateOf(false) }
+    var isErrorWordCard by remember { mutableStateOf(false) }
+    var wordCardReasonWasPeek by remember { mutableStateOf(false) }
+    var promptEpoch by remember { mutableIntStateOf(0) }
 
-    // Load initial queue
-    LaunchedEffect(rawVocabList) {
-        if (rawVocabList.isNotEmpty() && drillQueue.isEmpty()) {
-            drillQueue.clear()
-            drillQueue.addAll(rawVocabList.shuffled())
-            initialTotal = rawVocabList.size
-            currentIndex = 0
-            isCompleted = false
+    val vocabById = remember(rawVocabList) { rawVocabList.associateBy { it.id } }
+    val srsById = remember(activeLessonSrs) { activeLessonSrs.associateBy { it.id } }
+
+    val mergedSrs = remember(rawVocabList, srsById) {
+        rawVocabList.map { v ->
+            srsById[v.id] ?: SrsReviewEntity(
+                id = v.id,
+                itemType = "VOCAB",
+                lessonId = lesson.id,
+                prompt = v.targetWord,
+                answer = v.sourceTranslation,
+                secondaryText = v.targetWordLatin,
+                state = SpacedRepetitionAlgorithm.STATE_UNSEEN,
+                points = 0,
+                exposures = 0,
+                verificationStage = 0,
+                dueAt = 0L
+            )
         }
     }
 
-    val currentItem = drillQueue.getOrNull(currentIndex)
-
-    // Automatically pronounce target word on display
-    LaunchedEffect(currentItem, currentIndex) {
-        if (currentItem != null) {
-            cardStartMs = System.currentTimeMillis()
-            val wordToSpeak = currentItem.targetWordLatin.ifBlank { currentItem.targetWord }
-            viewModel.playAudio(wordToSpeak, currentItem.audioUri, isTargetLanguage = true)
+    val activeBatchIds = remember(mergedSrs, freePracticeMode) {
+        if (freePracticeMode) {
+            mergedSrs.map { it.id }
+        } else {
+            SpacedRepetitionAlgorithm.selectActiveVocabBatch(
+                items = mergedSrs,
+                nowMs = System.currentTimeMillis()
+            ).map { it.id }
         }
     }
+
+    // Keep batchOrderIds synchronized whenever idle (never interrupt mid-feedback or mid-WordCard)
+    LaunchedEffect(activeBatchIds, selectedOption, showingWordCard, awaitingNextStep) {
+        if (selectedOption == null && !showingWordCard && !awaitingNextStep) {
+            val activeSet = activeBatchIds.toSet()
+            batchOrderIds.removeAll { it !in activeSet }
+            val existingSet = batchOrderIds.toSet()
+            activeBatchIds.filter { it !in existingSet }.forEach { batchOrderIds.add(it) }
+        }
+    }
+
+    val currentWordId = batchOrderIds.firstOrNull()
+    val currentVocab = currentWordId?.let { vocabById[it] }
+    val currentSrs = currentWordId?.let { id ->
+        srsById[id] ?: mergedSrs.firstOrNull { it.id == id }
+    }
+
+    // Auto-show introductory Word Card on first exposure (exposures == 0)
+    LaunchedEffect(currentWordId, currentSrs?.exposures, selectedTabIndex) {
+        if (selectedTabIndex == 0 &&
+            currentVocab != null &&
+            currentSrs != null &&
+            currentSrs.exposures == 0 &&
+            selectedOption == null &&
+            !awaitingNextStep
+        ) {
+            showingWordCard = true
+            isErrorWordCard = false
+            wordCardReasonWasPeek = false
+        }
+    }
+
+    // Automatic pronunciation on word / Word Card appearance when enabled
+    LaunchedEffect(currentWordId, promptEpoch, showingWordCard, selectedTabIndex, settings.speakFullSentenceEnabled) {
+        if (selectedTabIndex == 0 && currentVocab != null && settings.speakFullSentenceEnabled && selectedOption == null) {
+            val wordToSpeak = currentVocab.targetWordLatin.ifBlank { currentVocab.targetWord }
+            viewModel.playAudio(wordToSpeak, currentVocab.audioUri, isTargetLanguage = true)
+        }
+    }
+
+    fun advanceBatchItem(requeueLater: Boolean) {
+        selectedOption = null
+        isCorrectState = null
+        awaitingNextStep = false
+        showingWordCard = false
+        isErrorWordCard = false
+        wordCardReasonWasPeek = false
+
+        val id = batchOrderIds.firstOrNull()
+        if (id != null) {
+            batchOrderIds.removeAt(0)
+            if (requeueLater) {
+                val insertPos = minOf(4, batchOrderIds.size)
+                batchOrderIds.add(insertPos, id)
+            } else if (id in activeBatchIds) {
+                batchOrderIds.add(id)
+            }
+        }
+        promptEpoch++
+    }
+
+    val totalWords = rawVocabList.size
+    val totalPoints = mergedSrs.sumOf { it.points.coerceIn(0, 5) }
+    val vocabLearnedPercent = if (totalWords == 0) {
+        0
+    } else {
+        ((totalPoints.toDouble() / (totalWords * 5.0)) * 100.0).roundToInt().coerceIn(0, 100)
+    }
+    val learnedOrVerifyingCount = mergedSrs.count { it.points >= 4 }
 
     Column(
         modifier = Modifier
@@ -135,7 +234,9 @@ fun VocabDrillScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     onClick = onBack,
-                    modifier = Modifier.testTag("back_from_vocab_drill")
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("back_from_vocab_drill")
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -160,29 +261,223 @@ fun VocabDrillScreen(
                 }
             }
 
-            IconButton(
-                onClick = {
-                    if (currentItem != null) {
-                        val word = currentItem.targetWordLatin.ifBlank { currentItem.targetWord }
-                        viewModel.playAudio(word, currentItem.audioUri, isTargetLanguage = true)
+            if (selectedTabIndex == 0 && currentVocab != null && currentSrs != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "${currentSrs.points} / 5",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.testTag("word_points_badge")
+                        )
                     }
-                },
-                modifier = Modifier.testTag("vocab_pronounce_button")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                    contentDescription = "Прослушать произношение",
-                    tint = MaterialTheme.colorScheme.primary
-                )
+
+                    if (!showingWordCard && selectedOption == null) {
+                        IconButton(
+                            onClick = {
+                                viewModel.recordWordAttempt(
+                                    vocab = currentVocab,
+                                    isCorrect = false,
+                                    wordCardOpened = true
+                                )
+                                showingWordCard = true
+                                isErrorWordCard = true
+                                wordCardReasonWasPeek = true
+                            },
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .testTag("vocab_peek_card_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Style,
+                                contentDescription = "Карточка слова",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = {
+                            val word = currentVocab.targetWordLatin.ifBlank { currentVocab.targetWord }
+                            viewModel.playAudio(word, currentVocab.audioUri, isTargetLanguage = true)
+                        },
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("vocab_pronounce_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                            contentDescription = "Прослушать произношение",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
             }
         }
 
-        if (isCompleted || currentItem == null) {
-            // Completion View
+        // Segmented Tabs: Тренировка / Словарь
+        TabRow(
+            selectedTabIndex = selectedTabIndex,
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.primary
+        ) {
+            Tab(
+                selected = selectedTabIndex == 0,
+                onClick = { selectedTabIndex = 0 },
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("tab_vocab_train"),
+                text = { Text("Тренировка", fontWeight = FontWeight.SemiBold) }
+            )
+            Tab(
+                selected = selectedTabIndex == 1,
+                onClick = { selectedTabIndex = 1 },
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("tab_vocab_dictionary"),
+                text = { Text("Словарь", fontWeight = FontWeight.SemiBold) }
+            )
+        }
+
+        if (selectedTabIndex == 1) {
+            // Browsable Lesson Dictionary ("Словарь") - non-penalized
+            if (rawVocabList.isEmpty()) {
+                EmptyVocabView(onBack = onBack)
+            } else {
+                val filteredList = remember(rawVocabList, searchQuery) {
+                    val q = searchQuery.trim().lowercase()
+                    if (q.isBlank()) {
+                        rawVocabList
+                    } else {
+                        rawVocabList.filter { item ->
+                            item.targetWordLatin.lowercase().contains(q) ||
+                                item.targetWord.lowercase().contains(q) ||
+                                item.sourceTranslation.lowercase().contains(q) ||
+                                item.partOfSpeech.lowercase().contains(q)
+                        }
+                    }
+                }
+
+                Column(modifier = Modifier.fillMaxSize()) {
+                    if (rawVocabList.size > 20) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text("Поиск по словарю...") },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                                .testTag("dict_search_input")
+                        )
+                    }
+
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("dictionary_list"),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(filteredList, key = { it.id }) { item ->
+                            val itemSrs = srsById[item.id]
+                            val pts = itemSrs?.points ?: 0
+                            val displayWord = item.targetWordLatin.ifBlank { item.targetWord }
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = displayWord,
+                                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            if (item.partOfSpeech.isNotBlank()) {
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text(
+                                                    text = item.partOfSpeech,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = item.sourceTranslation,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        if (item.exampleSentence.isNotBlank()) {
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Text(
+                                                text = "„${item.exampleSentence}“",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                                            )
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.width(8.dp))
+
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(
+                                                if (pts >= 4) SuccessEmerald.copy(alpha = 0.2f)
+                                                else MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                                            )
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = "$pts / 5",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = if (pts >= 4) SuccessEmerald else MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.testTag("dict_points_${item.id}")
+                                        )
+                                    }
+
+                                    IconButton(
+                                        onClick = { viewModel.playAudio(displayWord, item.audioUri, isTargetLanguage = true) },
+                                        modifier = Modifier
+                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                            .testTag("dict_audio_${item.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                                            contentDescription = "Озвучить слово",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (rawVocabList.isEmpty()) {
+            EmptyVocabView(onBack = onBack)
+        } else if (currentVocab == null || currentSrs == null) {
+            // All words in lesson are at >= 4 points (awaiting multi-day verification or LEARNED)
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(32.dp),
+                    .padding(32.dp)
+                    .testTag("vocab_batch_complete_view"),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
@@ -204,21 +499,33 @@ fun VocabDrillScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "Все $initialTotal новых слов урока успешно усвоены и добавлены в очередь интервального повторения.",
+                    text = "Все $totalWords слов урока набрали 4+ балла и отправлены на проверку (1д • 2д • 7д).",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
 
-                Spacer(modifier = Modifier.height(28.dp))
+                Spacer(modifier = Modifier.height(24.dp))
 
                 Button(
+                    onClick = { selectedTabIndex = 1 },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("open_dictionary_button")
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Открыть словарь", fontWeight = FontWeight.Bold)
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                OutlinedButton(
                     onClick = {
-                        drillQueue.clear()
-                        drillQueue.addAll(rawVocabList.shuffled())
-                        currentIndex = 0
-                        correctCount = 0
-                        isCompleted = false
+                        freePracticeMode = true
+                        batchOrderIds.clear()
+                        batchOrderIds.addAll(rawVocabList.map { it.id }.shuffled())
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -227,25 +534,62 @@ fun VocabDrillScreen(
                 ) {
                     Icon(Icons.Default.Refresh, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Повторить тренировку", fontWeight = FontWeight.Bold)
+                    Text("Свободное повторение", fontWeight = FontWeight.Bold)
                 }
             }
+        } else if (showingWordCard) {
+            val displayWord = currentVocab.targetWordLatin.ifBlank { currentVocab.targetWord }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                VocabWordCard(
+                    word = displayWord,
+                    partOfSpeech = currentVocab.partOfSpeech,
+                    translation = currentVocab.sourceTranslation,
+                    exampleSentence = currentVocab.exampleSentence,
+                    points = currentSrs.points,
+                    isErrorReview = isErrorWordCard,
+                    onPlayAudio = {
+                        viewModel.playAudio(displayWord, currentVocab.audioUri, isTargetLanguage = true)
+                    },
+                    onContinue = {
+                        if (currentSrs.exposures == 0 && !isErrorWordCard && !wordCardReasonWasPeek) {
+                            viewModel.markWordIntroduced(currentVocab)
+                            showingWordCard = false
+                            promptEpoch++
+                        } else {
+                            advanceBatchItem(requeueLater = true)
+                        }
+                    }
+                )
+            }
         } else {
-            // Active Drill View
-            // Build options (Target Translation + Distractors)
-            val options = remember(currentItem) {
-                val distractors = try {
-                    stringListAdapter.fromJson(currentItem.distractorsJson) ?: emptyList()
+            // Active 2x2 Quiz View
+            val options = remember(currentVocab.id, rawVocabList) {
+                val parsedDistractors = try {
+                    stringListAdapter.fromJson(currentVocab.distractorsJson) ?: emptyList()
                 } catch (_: Exception) {
                     emptyList()
+                }.filter { it.isNotBlank() && it != currentVocab.sourceTranslation }.distinct()
+
+                val needed = (3 - parsedDistractors.size).coerceAtLeast(0)
+                val fallback = if (needed > 0) {
+                    rawVocabList.map { it.sourceTranslation }
+                        .filter { it.isNotBlank() && it != currentVocab.sourceTranslation && it !in parsedDistractors }
+                        .distinct()
+                        .take(needed)
+                } else {
+                    emptyList()
                 }
-                (listOf(currentItem.sourceTranslation) + distractors.take(5)).shuffled()
+                (listOf(currentVocab.sourceTranslation) + parsedDistractors.take(3) + fallback).distinct().shuffled()
             }
 
             Spacer(modifier = Modifier.weight(0.4f))
 
-            // Prominently centered target word matching screenshot 4
-            val targetDisplay = currentItem.targetWordLatin.ifBlank { currentItem.targetWord }
+            val targetDisplay = currentVocab.targetWordLatin.ifBlank { currentVocab.targetWord }
 
             Column(
                 modifier = Modifier
@@ -264,19 +608,19 @@ fun VocabDrillScreen(
                     modifier = Modifier.testTag("target_word_prompt")
                 )
 
-                if (currentItem.partOfSpeech.isNotBlank()) {
+                if (currentVocab.partOfSpeech.isNotBlank()) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = currentItem.partOfSpeech,
+                        text = currentVocab.partOfSpeech,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
 
-                if (currentItem.exampleSentence.isNotBlank()) {
+                if (currentVocab.exampleSentence.isNotBlank()) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "„${currentItem.exampleSentence}“",
+                        text = "„${currentVocab.exampleSentence}“",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -286,23 +630,20 @@ fun VocabDrillScreen(
 
             Spacer(modifier = Modifier.weight(0.5f))
 
-            // Option Grid (Matching the 2-column screenshot layout)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Group into pairs
-                val chunkedOptions = options.chunked(2)
-                chunkedOptions.forEach { pair ->
+                options.chunked(2).forEach { pair ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         pair.forEach { optionText ->
                             val isSelected = selectedOption == optionText
-                            val isTarget = optionText == currentItem.sourceTranslation
+                            val isTarget = optionText == currentVocab.sourceTranslation
 
                             val targetBgColor = when {
                                 isSelected && isCorrectState == true -> SuccessEmerald
@@ -312,7 +653,7 @@ fun VocabDrillScreen(
                             }
 
                             val animatedBg by animateColorAsState(targetValue = targetBgColor, label = "card_color")
-                            val shakeOffset = remember(currentIndex, optionText) { Animatable(0f) }
+                            val shakeOffset = remember(currentWordId, promptEpoch, optionText) { Animatable(0f) }
                             LaunchedEffect(isSelected, isCorrectState) {
                                 if (isSelected && isCorrectState == false) {
                                     listOf(-14f, 14f, -10f, 10f, 0f).forEach { target ->
@@ -329,49 +670,40 @@ fun VocabDrillScreen(
                                     .clip(RoundedCornerShape(12.dp))
                                     .clickable(enabled = selectedOption == null) {
                                         selectedOption = optionText
-                                        val latencyMs = (System.currentTimeMillis() - cardStartMs).coerceAtLeast(0L)
-                                        val isFirstAttempt = attemptedIdsInSession.add(currentItem.id)
-                                        viewModel.recordImplicitVocabAttempt(
-                                            vocab = currentItem,
+                                        viewModel.recordWordAttempt(
+                                            vocab = currentVocab,
                                             isCorrect = isTarget,
-                                            latencyMs = latencyMs,
-                                            isFirstAttemptInSession = isFirstAttempt
+                                            wordCardOpened = false
                                         )
                                         if (isTarget) {
                                             isCorrectState = true
-                                            correctCount++
-                                            // Haptic feedback
                                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                                vibrator?.vibrate(VibrationEffect.createOneShot(40, VibrationEffect.DEFAULT_AMPLITUDE))
+                                                vibrator?.vibrate(
+                                                    VibrationEffect.createOneShot(40, VibrationEffect.DEFAULT_AMPLITUDE)
+                                                )
                                             }
-                                            // Proceed to next after delay
-                                            scope.launch {
-                                                delay(500)
-                                                selectedOption = null
-                                                isCorrectState = null
-                                                if (currentIndex + 1 < drillQueue.size) {
-                                                    currentIndex++
-                                                } else {
-                                                    isCompleted = true
+                                            if (settings.autoAdvanceEnabled) {
+                                                scope.launch {
+                                                    delay(500)
+                                                    advanceBatchItem(requeueLater = false)
                                                 }
+                                            } else {
+                                                awaitingNextStep = true
                                             }
                                         } else {
                                             isCorrectState = false
-                                            // Vibrate error
                                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                                vibrator?.vibrate(VibrationEffect.createOneShot(120, VibrationEffect.DEFAULT_AMPLITUDE))
+                                                vibrator?.vibrate(
+                                                    VibrationEffect.createOneShot(120, VibrationEffect.DEFAULT_AMPLITUDE)
+                                                )
                                             }
-                                            // Re-append to end of queue for review
-                                            drillQueue.add(currentItem)
                                             scope.launch {
                                                 delay(800)
                                                 selectedOption = null
                                                 isCorrectState = null
-                                                if (currentIndex + 1 < drillQueue.size) {
-                                                    currentIndex++
-                                                } else {
-                                                    isCompleted = true
-                                                }
+                                                showingWordCard = true
+                                                isErrorWordCard = true
+                                                wordCardReasonWasPeek = false
                                             }
                                         }
                                     }
@@ -384,9 +716,7 @@ fun VocabDrillScreen(
                                 ) {
                                     Text(
                                         text = optionText,
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontWeight = FontWeight.Medium
-                                        ),
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
                                         color = if (isSelected || (selectedOption != null && isTarget)) Color.White else MaterialTheme.colorScheme.onSurface,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.padding(horizontal = 8.dp)
@@ -395,7 +725,6 @@ fun VocabDrillScreen(
                             }
                         }
 
-                        // If odd number in row, fill spacer
                         if (pair.size == 1) {
                             Spacer(modifier = Modifier.weight(1f))
                         }
@@ -403,26 +732,192 @@ fun VocabDrillScreen(
                 }
             }
 
+            if (awaitingNextStep) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Button(
+                    onClick = { advanceBatchItem(requeueLater = false) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp)
+                        .height(48.dp)
+                        .testTag("vocab_next_button")
+                ) {
+                    Text("Дальше", fontWeight = FontWeight.Bold)
+                }
+            }
+
             Spacer(modifier = Modifier.weight(0.4f))
 
-            // Bottom Progress Bar & Percentage matching screenshot
             VocabDrillProgressBar(
-                correctCount = correctCount,
-                initialTotal = initialTotal
+                vocabLearnedPercent = vocabLearnedPercent,
+                learnedOrVerifyingCount = learnedOrVerifyingCount,
+                totalWords = totalWords
             )
         }
     }
 }
 
 @Composable
-internal fun VocabDrillProgressBar(
-    correctCount: Int,
-    initialTotal: Int
+fun VocabWordCard(
+    word: String,
+    partOfSpeech: String,
+    translation: String,
+    exampleSentence: String,
+    points: Int,
+    isErrorReview: Boolean,
+    onPlayAudio: () -> Unit,
+    onContinue: () -> Unit,
+    continueLabel: String = "Понятно"
 ) {
-    val progress = if (initialTotal > 0) {
-        (correctCount.toFloat() / initialTotal.toFloat()).coerceIn(0f, 1f)
-    } else 0f
-    val percentText = String.format("%.1f%%", progress * 100f)
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("word_card_view"),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        shape = RoundedCornerShape(18.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isErrorReview) "Карточка слова (-2 балла)" else "Новое слово",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = if (isErrorReview) ErrorCoral else MaterialTheme.colorScheme.primary
+                )
+                IconButton(
+                    onClick = onPlayAudio,
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("word_card_audio_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                        contentDescription = "Озвучить слово",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Text(
+                text = word,
+                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center
+            )
+
+            if (partOfSpeech.isNotBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = partOfSpeech,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Text(
+                text = translation,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = SuccessEmerald,
+                textAlign = TextAlign.Center
+            )
+
+            if (exampleSentence.isNotBlank()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "„$exampleSentence“",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "Баллы слова: $points / 5",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            Button(
+                onClick = onContinue,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("word_card_continue_button"),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+            ) {
+                Text(continueLabel, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyVocabView(onBack: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(32.dp)
+            .testTag("vocab_empty_state"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.MenuBook,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(64.dp)
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(
+            text = "Словарь пуст",
+            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "В этом уроке пока нет добавленных слов.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(24.dp))
+        Button(
+            onClick = onBack,
+            modifier = Modifier
+                .fillMaxWidth(0.75f)
+                .height(48.dp)
+        ) {
+            Text("Вернуться к уроку", fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+internal fun VocabDrillProgressBar(
+    vocabLearnedPercent: Int,
+    learnedOrVerifyingCount: Int,
+    totalWords: Int
+) {
+    val clampedPercent = vocabLearnedPercent.coerceIn(0, 100)
+    val progress = clampedPercent / 100f
 
     Column(
         modifier = Modifier
@@ -431,7 +926,7 @@ internal fun VocabDrillProgressBar(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = "$percentText ($correctCount / $initialTotal)",
+            text = "$clampedPercent% ($learnedOrVerifyingCount / $totalWords слов 4+)",
             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
