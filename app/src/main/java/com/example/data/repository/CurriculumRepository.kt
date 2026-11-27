@@ -45,6 +45,21 @@ class CurriculumRepository(private val db: AppDatabase) {
     fun getDueSrsCount(currentTimestamp: Long = System.currentTimeMillis()): Flow<Int> =
         db.srsDao().getDueCount(currentTimestamp)
 
+    fun getDueVerifyingItems(currentTimestamp: Long = System.currentTimeMillis()): Flow<List<SrsReviewEntity>> =
+        db.srsDao().getDueVerifyingItems(currentTimestamp)
+
+    fun getDueVerifyingCount(currentTimestamp: Long = System.currentTimeMillis()): Flow<Int> =
+        db.srsDao().getDueVerifyingCount(currentTimestamp)
+
+    fun observeSrsForLesson(lessonId: String): Flow<List<SrsReviewEntity>> =
+        db.srsDao().observeSrsItemsByLesson(lessonId)
+
+    fun getAllSrsItems(): Flow<List<SrsReviewEntity>> =
+        db.srsDao().getAllSrsItems()
+
+    fun getAllVocab(): Flow<List<VocabItemEntity>> =
+        db.vocabDao().getAllVocab()
+
     suspend fun ensureInitialDataLoaded() = withContext(Dispatchers.IO) {
         val existing = db.lessonDao().getAllLessons().first()
         if (existing.isEmpty()) {
@@ -149,6 +164,81 @@ class CurriculumRepository(private val db: AppDatabase) {
         }
 
         score
+    }
+
+    suspend fun markWordIntroduced(
+        vocab: VocabItemEntity,
+        nowMs: Long = System.currentTimeMillis()
+    ): SrsReviewEntity = withContext(Dispatchers.IO) {
+        val existing = db.srsDao().getSrsItemById(vocab.id) ?: SrsReviewEntity(
+            id = vocab.id,
+            itemType = "VOCAB",
+            lessonId = vocab.lessonId,
+            prompt = vocab.targetWord,
+            answer = vocab.sourceTranslation,
+            secondaryText = vocab.targetWordLatin,
+            nextReviewTimestamp = nowMs,
+            state = SpacedRepetitionAlgorithm.STATE_UNSEEN,
+            points = 0,
+            exposures = 0,
+            verificationStage = 0,
+            dueAt = nowMs
+        )
+        val updated = SpacedRepetitionAlgorithm.markWordIntroduced(existing, nowMs)
+        db.srsDao().insertOrUpdate(updated)
+        updated
+    }
+
+    /**
+     * Records a Polyglot Words 0-5 point attempt (isolated from lesson_answers).
+     */
+    suspend fun recordWordAttempt(
+        vocab: VocabItemEntity,
+        isCorrect: Boolean,
+        wordCardOpened: Boolean = false,
+        nowMs: Long = System.currentTimeMillis()
+    ): SrsReviewEntity = withContext(Dispatchers.IO) {
+        val existing = db.srsDao().getSrsItemById(vocab.id) ?: SrsReviewEntity(
+            id = vocab.id,
+            itemType = "VOCAB",
+            lessonId = vocab.lessonId,
+            prompt = vocab.targetWord,
+            answer = vocab.sourceTranslation,
+            secondaryText = vocab.targetWordLatin,
+            nextReviewTimestamp = nowMs,
+            state = SpacedRepetitionAlgorithm.STATE_UNSEEN,
+            points = 0,
+            exposures = 0,
+            verificationStage = 0,
+            dueAt = nowMs
+        )
+        val updated = SpacedRepetitionAlgorithm.applyWordAnswer(
+            current = existing,
+            isCorrect = isCorrect,
+            wordCardOpened = wordCardOpened,
+            nowMs = nowMs
+        )
+        db.srsDao().insertOrUpdate(updated)
+        refreshLessonVocabProgress(vocab.lessonId)
+        updated
+    }
+
+    suspend fun recordWordAttemptById(
+        item: SrsReviewEntity,
+        isCorrect: Boolean,
+        wordCardOpened: Boolean = false,
+        nowMs: Long = System.currentTimeMillis()
+    ): SrsReviewEntity = withContext(Dispatchers.IO) {
+        val latest = db.srsDao().getSrsItemById(item.id) ?: item
+        val updated = SpacedRepetitionAlgorithm.applyWordAnswer(
+            current = latest,
+            isCorrect = isCorrect,
+            wordCardOpened = wordCardOpened,
+            nowMs = nowMs
+        )
+        db.srsDao().insertOrUpdate(updated)
+        refreshLessonVocabProgress(updated.lessonId)
+        updated
     }
 
     suspend fun recordSrsResult(item: SrsReviewEntity, grade: ReviewGrade) = withContext(Dispatchers.IO) {

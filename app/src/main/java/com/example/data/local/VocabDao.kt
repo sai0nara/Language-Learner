@@ -15,6 +15,9 @@ interface VocabDao {
     @Query("SELECT * FROM vocab_items WHERE lessonId = :lessonId")
     suspend fun getVocabForLessonSync(lessonId: String): List<VocabItemEntity>
 
+    @Query("SELECT * FROM vocab_items")
+    suspend fun getAllVocabSync(): List<VocabItemEntity>
+
     @Query("SELECT * FROM vocab_items ORDER BY RANDOM() LIMIT :limit")
     suspend fun getRandomVocab(limit: Int): List<VocabItemEntity>
 

@@ -45,6 +45,21 @@ class LanguageLearnerViewModel(application: Application) : AndroidViewModel(appl
     val dueSrsCount: StateFlow<Int> = repository.getDueSrsCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
+    val dueVerifyingItems: StateFlow<List<SrsReviewEntity>> = repository.getDueVerifyingItems()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val dueVerifyingCount: StateFlow<Int> = repository.getDueVerifyingCount()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val allSrsItems: StateFlow<List<SrsReviewEntity>> = repository.getAllSrsItems()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allVocab: StateFlow<List<VocabItemEntity>> = repository.getAllVocab()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _activeLessonSrs = MutableStateFlow<List<SrsReviewEntity>>(emptyList())
+    val activeLessonSrs: StateFlow<List<SrsReviewEntity>> = _activeLessonSrs.asStateFlow()
+
     private val _activeLesson = MutableStateFlow<LessonEntity?>(null)
     val activeLesson: StateFlow<LessonEntity?> = _activeLesson.asStateFlow()
 
@@ -89,6 +104,11 @@ class LanguageLearnerViewModel(application: Application) : AndroidViewModel(appl
                 _activeSentences.value = it
             }
         }
+        viewModelScope.launch {
+            repository.observeSrsForLesson(lesson.id).collect {
+                _activeLessonSrs.value = it
+            }
+        }
         // Keep activeLesson updated with live changes from database
         viewModelScope.launch {
             repository.allLessons.collect { lessonsList ->
@@ -121,6 +141,24 @@ class LanguageLearnerViewModel(application: Application) : AndroidViewModel(appl
     fun playAudio(text: String, audioUri: String? = null, isTargetLanguage: Boolean = true) {
         val locale = if (isTargetLanguage) Locale("sr", "RS") else Locale("ru", "RU")
         audioController.speak(text, audioUri, locale)
+    }
+
+    fun markWordIntroduced(vocab: VocabItemEntity) {
+        viewModelScope.launch {
+            repository.markWordIntroduced(vocab)
+        }
+    }
+
+    fun recordWordAttempt(vocab: VocabItemEntity, isCorrect: Boolean, wordCardOpened: Boolean = false) {
+        viewModelScope.launch {
+            repository.recordWordAttempt(vocab, isCorrect = isCorrect, wordCardOpened = wordCardOpened)
+        }
+    }
+
+    fun recordVerificationAttempt(item: SrsReviewEntity, isCorrect: Boolean, wordCardOpened: Boolean = false) {
+        viewModelScope.launch {
+            repository.recordWordAttemptById(item, isCorrect = isCorrect, wordCardOpened = wordCardOpened)
+        }
     }
 
     fun recordReview(item: SrsReviewEntity, grade: ReviewGrade) {

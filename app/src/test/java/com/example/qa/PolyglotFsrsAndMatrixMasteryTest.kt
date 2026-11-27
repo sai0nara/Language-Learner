@@ -73,40 +73,26 @@ class PolyglotFsrsAndMatrixMasteryTest {
     }
 
     @Test
-    fun `first-attempt scoring guard prevents same-session retest from inflating FSRS stability`() = runBlocking {
+    fun `word card peek or mistake penalizes 2 points and rolls back verifying state to LEARNING`() = runBlocking {
         val lesson = LessonEntity("l1", 1, "L1", "Sub", "Focus", isUnlocked = true)
+        val vocab = VocabItemEntity("v1", "l1", "радити", "raditi", "работать", "Verb")
         db.lessonDao().insertLesson(lesson)
+        db.vocabDao().insertVocabItems(listOf(vocab))
 
-        // First attempt: AGAIN -> RELEARNING, stability = 0.5f, lapses = 1 (or 0 if NEW, resets stability)
-        repository.recordImplicitSrsAttempt(
-            itemId = "v1",
-            itemType = "VOCAB",
-            lessonId = "l1",
-            prompt = "радити",
-            answer = "работать",
-            rating = ReviewGrade.AGAIN,
-            isFirstAttemptInSession = true,
-            nowMs = 1_000_000L
-        )
-        val afterFirst = db.srsDao().getSrsItemById("v1")!!
-        assertEquals("RELEARNING", afterFirst.state)
-        assertEquals(0.5f, afterFirst.stability, 0.001f)
+        repository.markWordIntroduced(vocab, nowMs = 1_000_000L)
+        repeat(4) { step ->
+            repository.recordWordAttempt(vocab, isCorrect = true, nowMs = 1_000_000L + step * 1_000L)
+        }
+        val verifying = db.srsDao().getSrsItemById("v1")!!
+        assertEquals("VERIFYING_1D", verifying.state)
+        assertEquals(4, verifying.points)
 
-        // Same-session retest: EASY -> ignored by First-Attempt Scoring Guard
-        repository.recordImplicitSrsAttempt(
-            itemId = "v1",
-            itemType = "VOCAB",
-            lessonId = "l1",
-            prompt = "радити",
-            answer = "работать",
-            rating = ReviewGrade.EASY,
-            isFirstAttemptInSession = false,
-            nowMs = 1_005_000L
-        )
-        val afterRetest = db.srsDao().getSrsItemById("v1")!!
-        assertEquals("RELEARNING", afterRetest.state)
-        assertEquals(0.5f, afterRetest.stability, 0.001f)
-        assertEquals(afterFirst.nextReviewTimestamp, afterRetest.nextReviewTimestamp)
+        // Mistake during verification drops 4 -> 2 and resets to LEARNING
+        repository.recordWordAttempt(vocab, isCorrect = false, nowMs = 90_000_000L)
+        val afterMistake = db.srsDao().getSrsItemById("v1")!!
+        assertEquals("LEARNING", afterMistake.state)
+        assertEquals(2, afterMistake.points)
+        assertEquals(0, afterMistake.verificationStage)
     }
 
     @Test
@@ -252,39 +238,40 @@ class PolyglotFsrsAndMatrixMasteryTest {
     }
 
     @Test
-    fun `daily blended queue never exceeds 70 percent overdue even when active lesson has fewer than 6 items`() {
+    fun `active vocab batch caps at 15 items and prioritizes due verifying items oldest first`() {
         val now = 1_000_000_000L
-        val overdue = (1..20).map { i ->
+        val dueVerifying = (1..5).map { i ->
             SrsReviewEntity(
-                id = "o_$i",
+                id = "ver_$i",
                 itemType = "VOCAB",
                 lessonId = "lesson_1",
                 prompt = "p$i",
                 answer = "a$i",
-                state = "REVIEW",
-                stability = i.toFloat(),
-                lastReviewedAt = now - 86_400_000L,
-                nextReviewTimestamp = now - 1_000L
+                state = com.example.srs.SpacedRepetitionAlgorithm.STATE_VERIFYING_1D,
+                points = 4,
+                verificationStage = 1,
+                dueAt = now - (10 - i) * 1_000L
             )
         }
-        val activeOnly2 = (1..2).map { i ->
+        val unseen = (1..20).map { i ->
             SrsReviewEntity(
-                id = "a_$i",
+                id = "unseen_$i",
                 itemType = "VOCAB",
-                lessonId = "lesson_2",
-                prompt = "ap$i",
-                answer = "aa$i",
-                state = "NEW",
-                nextReviewTimestamp = now + 86_400_000L
+                lessonId = "lesson_1",
+                prompt = "up$i",
+                answer = "ua$i",
+                state = com.example.srs.SpacedRepetitionAlgorithm.STATE_UNSEEN,
+                points = 0,
+                dueAt = now
             )
         }
-        val queue = com.example.srs.SpacedRepetitionAlgorithm.buildDailyBlendedQueue(
-            overdueItems = overdue,
-            activeLessonItems = activeOnly2,
-            reviewedTodayCount = 0,
+        val batch = com.example.srs.SpacedRepetitionAlgorithm.selectActiveVocabBatch(
+            items = unseen + dueVerifying,
             nowMs = now
         )
-        assertTrue(queue.count { it.id.startsWith("o_") } <= 14)
-        assertEquals(2, queue.count { it.id.startsWith("a_") })
+        assertEquals(15, batch.size)
+        assertEquals("ver_1", batch.first().id)
+        assertEquals(5, batch.count { it.id.startsWith("ver_") })
+        assertEquals(10, batch.count { it.id.startsWith("unseen_") })
     }
 }

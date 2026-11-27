@@ -142,20 +142,28 @@ class RoomPersistenceAndRepositoryTest {
     }
 
     @Test
-    fun `repository recordSrsResult and enrollInSrs persist SM-2 updates`() = runTest {
+    fun `repository recordWordAttempt and enrollInSrs persist Polyglot 0-5 point updates`() = runTest {
+        db.lessonDao().insertLesson(LessonEntity("l1", 1, "L1", "", "F1", isUnlocked = true))
         val vocab = VocabItemEntity("v1", "l1", "хтети", "hteti", "хотеть", "Verb")
+        db.vocabDao().insertVocabItems(listOf(vocab))
+
         repository.enrollInSrs(vocab)
         val enrolled = db.srsDao().getSrsItemById("v1")
         assertNotNull(enrolled)
-        assertEquals(0, enrolled!!.repetition)
+        assertEquals(0, enrolled!!.points)
+        assertEquals("UNSEEN", enrolled.state)
 
-        // Re-enrolling existing item should not overwrite it
-        repository.recordSrsResult(enrolled, ReviewGrade.GOOD)
+        repository.markWordIntroduced(vocab, nowMs = 1_000_000L)
+        repeat(4) { step ->
+            repository.recordWordAttempt(vocab, isCorrect = true, nowMs = 1_000_000L + (step + 1) * 1_000L)
+        }
+        // Re-enrolling existing item should not overwrite its 4-point VERIFYING_1D progress
         repository.enrollInSrs(vocab)
 
         val updated = db.srsDao().getSrsItemById("v1")!!
-        assertEquals(1, updated.repetition)
-        assertEquals(4, updated.lastQuality)
+        assertEquals(4, updated.points)
+        assertEquals("VERIFYING_1D", updated.state)
+        assertEquals(80, db.lessonDao().getLessonById("l1")!!.vocabLearnedPercent)
     }
 
     @Test

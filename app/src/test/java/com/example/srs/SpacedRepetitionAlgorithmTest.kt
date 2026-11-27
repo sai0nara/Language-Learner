@@ -2,215 +2,190 @@ package com.example.srs
 
 import com.example.data.model.SrsReviewEntity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SpacedRepetitionAlgorithmTest {
 
-    private fun createReview(
-        repetition: Int = 0,
-        intervalDays: Int = 1,
-        easeFactor: Float = 2.5f
+    private fun word(
+        id: String = "v1",
+        lessonId: String = "lesson_1",
+        points: Int = 0,
+        exposures: Int = 0,
+        verificationStage: Int = 0,
+        state: String = SpacedRepetitionAlgorithm.STATE_UNSEEN,
+        dueAt: Long = 1_000_000L
     ) = SrsReviewEntity(
-        id = "srs_1",
+        id = id,
         itemType = "VOCAB",
-        lessonId = "lesson_1",
+        lessonId = lessonId,
         prompt = "радити",
         answer = "работать",
-        repetition = repetition,
-        intervalDays = intervalDays,
-        easeFactor = easeFactor
+        secondaryText = "raditi",
+        state = state,
+        points = points,
+        exposures = exposures,
+        verificationStage = verificationStage,
+        dueAt = dueAt,
+        nextReviewTimestamp = dueAt
     )
 
     @Test
-    fun `gradeToQuality maps all ReviewGrade values to SM-2 quality scores`() {
-        assertEquals(1, SpacedRepetitionAlgorithm.gradeToQuality(ReviewGrade.AGAIN))
-        assertEquals(2, SpacedRepetitionAlgorithm.gradeToQuality(ReviewGrade.HARD))
-        assertEquals(4, SpacedRepetitionAlgorithm.gradeToQuality(ReviewGrade.GOOD))
-        assertEquals(5, SpacedRepetitionAlgorithm.gradeToQuality(ReviewGrade.EASY))
+    fun `markWordIntroduced transitions UNSEEN to LEARNING with exposures=1 and 0 points`() {
+        val now = 5_000_000L
+        val unseen = word()
+        val introduced = SpacedRepetitionAlgorithm.markWordIntroduced(unseen, nowMs = now)
+
+        assertEquals(SpacedRepetitionAlgorithm.STATE_LEARNING, introduced.state)
+        assertEquals(0, introduced.points)
+        assertEquals(1, introduced.exposures)
+        assertEquals(0, introduced.verificationStage)
+        assertEquals(now, introduced.dueAt)
     }
 
     @Test
-    fun `successful reviews follow SM-2 interval progression 1d then 6d then ease-multiplied`() {
-        val initial = createReview(repetition = 0, intervalDays = 1, easeFactor = 2.5f)
+    fun `applyWordAnswer advances primary ladder 0 to 4 and schedules 1d verification`() {
+        val t0 = 10_000_000L
+        var item = SpacedRepetitionAlgorithm.markWordIntroduced(word(), nowMs = t0)
 
-        val afterFirst = SpacedRepetitionAlgorithm.calculateNextReview(initial, quality = 4)
-        assertEquals(1, afterFirst.repetition)
-        assertEquals(1, afterFirst.intervalDays)
-        assertEquals(4, afterFirst.lastQuality)
-        assertEquals(2.5f, afterFirst.easeFactor, 0.001f)
+        item = SpacedRepetitionAlgorithm.applyWordAnswer(item, isCorrect = true, nowMs = t0 + 1_000L)
+        assertEquals(1, item.points)
+        assertEquals(SpacedRepetitionAlgorithm.STATE_LEARNING, item.state)
 
-        val afterSecond = SpacedRepetitionAlgorithm.calculateNextReview(afterFirst, quality = 4)
-        assertEquals(2, afterSecond.repetition)
-        assertEquals(6, afterSecond.intervalDays)
-        assertEquals(2.5f, afterSecond.easeFactor, 0.001f)
+        item = SpacedRepetitionAlgorithm.applyWordAnswer(item, isCorrect = true, nowMs = t0 + 2_000L)
+        assertEquals(2, item.points)
+        assertEquals(SpacedRepetitionAlgorithm.STATE_LEARNING, item.state)
 
-        val afterThird = SpacedRepetitionAlgorithm.calculateNextReview(afterSecond, quality = 5)
-        assertEquals(3, afterThird.repetition)
-        assertEquals(2.6f, afterThird.easeFactor, 0.001f)
-        // 6 * 2.6 = 15.6 -> rounded to 16
-        assertEquals(16, afterThird.intervalDays)
+        item = SpacedRepetitionAlgorithm.applyWordAnswer(item, isCorrect = true, nowMs = t0 + 3_000L)
+        assertEquals(3, item.points)
+        assertEquals(SpacedRepetitionAlgorithm.STATE_LEARNING, item.state)
+
+        val tGrad = t0 + 4_000L
+        item = SpacedRepetitionAlgorithm.applyWordAnswer(item, isCorrect = true, nowMs = tGrad)
+        assertEquals(4, item.points)
+        assertEquals(SpacedRepetitionAlgorithm.STATE_VERIFYING_1D, item.state)
+        assertEquals(1, item.verificationStage)
+        assertEquals(tGrad + SpacedRepetitionAlgorithm.ONE_DAY_MS, item.dueAt)
     }
 
     @Test
-    fun `failed recall below quality 3 resets repetition to 0 and interval to 1 day`() {
-        val established = createReview(repetition = 4, intervalDays = 30, easeFactor = 2.5f)
-
-        for (failingQuality in listOf(0, 1, 2)) {
-            val result = SpacedRepetitionAlgorithm.calculateNextReview(established, failingQuality)
-            assertEquals("Repetition should reset for quality $failingQuality", 0, result.repetition)
-            assertEquals("Interval should reset to 1 for quality $failingQuality", 1, result.intervalDays)
-            assertEquals(failingQuality, result.lastQuality)
-        }
-    }
-
-    @Test
-    fun `ease factor never drops below minimum 1_3f on repeated blackouts`() {
-        var current = createReview(easeFactor = 1.5f)
-        repeat(10) {
-            current = SpacedRepetitionAlgorithm.calculateNextReview(current, quality = 0)
-        }
-        assertEquals(1.3f, current.easeFactor, 0.0001f)
-    }
-
-    @Test
-    fun `quality is clamped to 0 through 5 range`() {
-        val initial = createReview()
-
-        val negativeQuality = SpacedRepetitionAlgorithm.calculateNextReview(initial, quality = -5)
-        assertEquals(0, negativeQuality.lastQuality)
-        assertEquals(0, negativeQuality.repetition)
-
-        val highQuality = SpacedRepetitionAlgorithm.calculateNextReview(initial, quality = 99)
-        assertEquals(5, highQuality.lastQuality)
-        assertEquals(1, highQuality.repetition)
-        assertEquals(2.6f, highQuality.easeFactor, 0.001f)
-    }
-
-    @Test
-    fun `nextReviewTimestamp is scheduled approximately intervalDays in the future`() {
-        val before = System.currentTimeMillis()
-        val result = SpacedRepetitionAlgorithm.calculateNextReview(
-            createReview(repetition = 1, intervalDays = 1, easeFactor = 2.5f),
-            quality = 4
+    fun `delayed verification happy path progresses 1d to 2d to 7d to LEARNED 5 points`() {
+        val t0 = 100_000_000L
+        val v1d = word(
+            points = 4,
+            exposures = 4,
+            verificationStage = 1,
+            state = SpacedRepetitionAlgorithm.STATE_VERIFYING_1D,
+            dueAt = t0 + SpacedRepetitionAlgorithm.ONE_DAY_MS
         )
-        val after = System.currentTimeMillis()
-        val sixDaysMs = 6L * 24L * 60L * 60L * 1000L
 
-        assertTrue(result.nextReviewTimestamp >= before + sixDaysMs)
-        assertTrue(result.nextReviewTimestamp <= after + sixDaysMs)
+        val t1 = t0 + SpacedRepetitionAlgorithm.ONE_DAY_MS
+        val v2d = SpacedRepetitionAlgorithm.applyWordAnswer(v1d, isCorrect = true, nowMs = t1)
+        assertEquals(4, v2d.points)
+        assertEquals(SpacedRepetitionAlgorithm.STATE_VERIFYING_2D, v2d.state)
+        assertEquals(2, v2d.verificationStage)
+        assertEquals(t1 + SpacedRepetitionAlgorithm.TWO_DAYS_MS, v2d.dueAt)
+
+        val t2 = t1 + SpacedRepetitionAlgorithm.TWO_DAYS_MS
+        val v7d = SpacedRepetitionAlgorithm.applyWordAnswer(v2d, isCorrect = true, nowMs = t2)
+        assertEquals(4, v7d.points)
+        assertEquals(SpacedRepetitionAlgorithm.STATE_VERIFYING_7D, v7d.state)
+        assertEquals(3, v7d.verificationStage)
+        assertEquals(t2 + SpacedRepetitionAlgorithm.SEVEN_DAYS_MS, v7d.dueAt)
+
+        val t3 = t2 + SpacedRepetitionAlgorithm.SEVEN_DAYS_MS
+        val learned = SpacedRepetitionAlgorithm.applyWordAnswer(v7d, isCorrect = true, nowMs = t3)
+        assertEquals(5, learned.points)
+        assertEquals(SpacedRepetitionAlgorithm.STATE_LEARNED, learned.state)
+        assertEquals(4, learned.verificationStage)
+        assertEquals(Long.MAX_VALUE, learned.dueAt)
     }
 
     @Test
-    fun `deriveVocabRating maps accuracy and latency boundaries to ReviewGrade 1-4`() {
-        assertEquals(ReviewGrade.AGAIN, SpacedRepetitionAlgorithm.deriveVocabRating(isCorrect = false, latencyMs = 1000L))
-        assertEquals(ReviewGrade.EASY, SpacedRepetitionAlgorithm.deriveVocabRating(isCorrect = true, latencyMs = 2500L))
-        assertEquals(ReviewGrade.GOOD, SpacedRepetitionAlgorithm.deriveVocabRating(isCorrect = true, latencyMs = 2501L))
-        assertEquals(ReviewGrade.GOOD, SpacedRepetitionAlgorithm.deriveVocabRating(isCorrect = true, latencyMs = 6000L))
-        assertEquals(ReviewGrade.HARD, SpacedRepetitionAlgorithm.deriveVocabRating(isCorrect = true, latencyMs = 6001L))
-    }
+    fun `mistake or Word Card peek deducts 2 points clamped at 0 and rolls back verification`() {
+        val now = 20_000_000L
 
-    @Test
-    fun `deriveSentenceRating maps accuracy, latency, tile returns, and grammar drawer penalty`() {
-        assertEquals(
-            ReviewGrade.AGAIN,
-            SpacedRepetitionAlgorithm.deriveSentenceRating(isCorrect = false, latencyMs = 3000L, tileReturns = 0, grammarOpenedMidAttempt = false)
-        )
-        assertEquals(
-            ReviewGrade.AGAIN,
-            SpacedRepetitionAlgorithm.deriveSentenceRating(isCorrect = true, latencyMs = 3000L, tileReturns = 0, grammarOpenedMidAttempt = true)
-        )
-        assertEquals(
-            ReviewGrade.EASY,
-            SpacedRepetitionAlgorithm.deriveSentenceRating(isCorrect = true, latencyMs = 6000L, tileReturns = 0, grammarOpenedMidAttempt = false)
-        )
-        assertEquals(
-            ReviewGrade.GOOD,
-            SpacedRepetitionAlgorithm.deriveSentenceRating(isCorrect = true, latencyMs = 6000L, tileReturns = 2, grammarOpenedMidAttempt = false)
-        )
-        assertEquals(
-            ReviewGrade.GOOD,
-            SpacedRepetitionAlgorithm.deriveSentenceRating(isCorrect = true, latencyMs = 15000L, tileReturns = 2, grammarOpenedMidAttempt = false)
-        )
-        assertEquals(
-            ReviewGrade.HARD,
-            SpacedRepetitionAlgorithm.deriveSentenceRating(isCorrect = true, latencyMs = 15001L, tileReturns = 0, grammarOpenedMidAttempt = false)
-        )
-        assertEquals(
-            ReviewGrade.HARD,
-            SpacedRepetitionAlgorithm.deriveSentenceRating(isCorrect = true, latencyMs = 5000L, tileReturns = 3, grammarOpenedMidAttempt = false)
-        )
-    }
-
-    @Test
-    fun `calculateFsrsNextReview updates state, stability, difficulty 1-10, lapses, and retrievability`() {
-        val now = 1_000_000_000L
-        val newItem = createReview().copy(state = "NEW", stability = 0f, difficulty = 5.0f, reps = 0, lapses = 0)
-
-        val reviewed = SpacedRepetitionAlgorithm.calculateFsrsNextReview(newItem, ReviewGrade.GOOD, nowMs = now)
-        assertEquals("REVIEW", reviewed.state)
-        assertTrue(reviewed.stability >= 3.0f)
-        assertEquals(1, reviewed.reps)
-        assertEquals(0, reviewed.lapses)
-        assertEquals(now, reviewed.lastReviewedAt)
-
-        val oneDayLater = now + 24L * 60L * 60L * 1000L
-        val lapsed = SpacedRepetitionAlgorithm.calculateFsrsNextReview(reviewed, ReviewGrade.AGAIN, nowMs = oneDayLater)
-        assertEquals("RELEARNING", lapsed.state)
-        assertEquals(1, lapsed.lapses)
-        assertTrue(lapsed.stability < reviewed.stability)
-        assertTrue(lapsed.difficulty in 1.0f..10.0f)
-
-        val rNow = SpacedRepetitionAlgorithm.retrievability(reviewed, nowMs = now)
-        val rLater = SpacedRepetitionAlgorithm.retrievability(reviewed, nowMs = now + 5L * 24L * 60L * 60L * 1000L)
-        assertEquals(1.0f, rNow, 0.001f)
-        assertTrue(rLater < rNow && rLater > 0f)
-    }
-
-    @Test
-    fun `buildDailyBlendedQueue enforces 70-30 split, retrievability order, and 30 per day soft cap`() {
-        val now = 1_000_000_000L
-        val dayMs = 24L * 60L * 60L * 1000L
-        val overdue = (1..20).map { i ->
-            createReview().copy(
-                id = "over_$i",
-                lessonId = "lesson_1",
-                state = "REVIEW",
-                stability = i.toFloat(),
-                lastReviewedAt = now - 5L * dayMs,
-                nextReviewTimestamp = now - 1_000L
-            )
-        }
-        val activeLessonItems = (1..10).map { i ->
-            createReview().copy(
-                id = "act_$i",
-                lessonId = "lesson_2",
-                state = "NEW",
-                stability = 0f,
-                nextReviewTimestamp = now + dayMs
-            )
-        }
-
-        val queue = SpacedRepetitionAlgorithm.buildDailyBlendedQueue(
-            overdueItems = overdue,
-            activeLessonItems = activeLessonItems,
-            reviewedTodayCount = 0,
+        val fromThree = SpacedRepetitionAlgorithm.applyWordAnswer(
+            word(points = 3, exposures = 3, state = SpacedRepetitionAlgorithm.STATE_LEARNING),
+            isCorrect = false,
             nowMs = now
         )
-        assertEquals(20, queue.size)
-        val overdueInQueue = queue.filter { it.id.startsWith("over_") }
-        val activeInQueue = queue.filter { it.id.startsWith("act_") }
-        assertEquals(14, overdueInQueue.size)
-        assertEquals(6, activeInQueue.size)
-        // Sorted by ascending retrievability -> lowest stability first
-        assertEquals("over_1", overdueInQueue.first().id)
+        assertEquals(1, fromThree.points)
+        assertEquals(SpacedRepetitionAlgorithm.STATE_LEARNING, fromThree.state)
 
-        val capped = SpacedRepetitionAlgorithm.buildDailyBlendedQueue(
-            overdueItems = overdue,
-            activeLessonItems = activeLessonItems,
-            reviewedTodayCount = 27,
+        val fromOnePeek = SpacedRepetitionAlgorithm.applyWordAnswer(
+            word(points = 1, exposures = 2, state = SpacedRepetitionAlgorithm.STATE_LEARNING),
+            isCorrect = true,
+            wordCardOpened = true,
             nowMs = now
         )
-        assertEquals(3, capped.size)
+        assertEquals(0, fromOnePeek.points)
+        assertEquals(SpacedRepetitionAlgorithm.STATE_LEARNING, fromOnePeek.state)
+
+        val fromVerifying7d = SpacedRepetitionAlgorithm.applyWordAnswer(
+            word(
+                points = 4,
+                exposures = 6,
+                verificationStage = 3,
+                state = SpacedRepetitionAlgorithm.STATE_VERIFYING_7D,
+                dueAt = now
+            ),
+            isCorrect = false,
+            nowMs = now
+        )
+        assertEquals(2, fromVerifying7d.points)
+        assertEquals(SpacedRepetitionAlgorithm.STATE_LEARNING, fromVerifying7d.state)
+        assertEquals(0, fromVerifying7d.verificationStage)
+        assertEquals(now, fromVerifying7d.dueAt)
+    }
+
+    @Test
+    fun `selectActiveVocabBatch caps at 15, prioritizes due verifying then learning then unseen, and replenishes`() {
+        val now = 50_000_000L
+        val items = mutableListOf<SrsReviewEntity>()
+        items += word("learned_1", points = 5, state = SpacedRepetitionAlgorithm.STATE_LEARNED, dueAt = Long.MAX_VALUE)
+        items += word("future_ver_1", points = 4, verificationStage = 1, state = SpacedRepetitionAlgorithm.STATE_VERIFYING_1D, dueAt = now + 10_000L)
+        items += word("due_ver_1", points = 4, verificationStage = 1, state = SpacedRepetitionAlgorithm.STATE_VERIFYING_1D, dueAt = now - 2_000L)
+        items += word("due_ver_2", points = 4, verificationStage = 2, state = SpacedRepetitionAlgorithm.STATE_VERIFYING_2D, dueAt = now - 5_000L)
+        items += word("learn_1", points = 2, exposures = 2, state = SpacedRepetitionAlgorithm.STATE_LEARNING, dueAt = now)
+        (1..20).forEach { idx ->
+            items += word("unseen_$idx", points = 0, exposures = 0, state = SpacedRepetitionAlgorithm.STATE_UNSEEN, dueAt = now)
+        }
+
+        val batch = SpacedRepetitionAlgorithm.selectActiveVocabBatch(items, nowMs = now, maxBatchSize = 15)
+        assertEquals(15, batch.size)
+        assertFalse(batch.any { it.id == "learned_1" || it.id == "future_ver_1" })
+        // Oldest due verifying first, then remaining due verifying, then learning, then unseen
+        assertEquals(listOf("due_ver_2", "due_ver_1", "learn_1"), batch.take(3).map { it.id })
+        assertTrue(batch.last().id.startsWith("unseen_"))
+
+        // When one item graduates to future VERIFYING_1D, the next unseen replenishes the 15-item batch
+        val graduated = SpacedRepetitionAlgorithm.applyWordAnswer(
+            batch.first(),
+            isCorrect = true,
+            nowMs = now
+        )
+        val updatedList = items.map { if (it.id == graduated.id) graduated else it }
+        val nextBatch = SpacedRepetitionAlgorithm.selectActiveVocabBatch(updatedList, nowMs = now, maxBatchSize = 15)
+        assertEquals(15, nextBatch.size)
+        assertFalse(nextBatch.any { it.id == graduated.id })
+        assertTrue(nextBatch.any { it.id == "unseen_13" })
+    }
+
+    @Test
+    fun `buildVerificationQueue returns only due VERIFYING items sorted ascending by dueAt`() {
+        val now = 80_000_000L
+        val pool = listOf(
+            word("u1", state = SpacedRepetitionAlgorithm.STATE_UNSEEN, dueAt = now - 10_000L),
+            word("l1", points = 2, state = SpacedRepetitionAlgorithm.STATE_LEARNING, dueAt = now - 10_000L),
+            word("done", points = 5, state = SpacedRepetitionAlgorithm.STATE_LEARNED, dueAt = Long.MAX_VALUE),
+            word("v_future", points = 4, state = SpacedRepetitionAlgorithm.STATE_VERIFYING_1D, dueAt = now + 1L),
+            word("v_new", points = 4, state = SpacedRepetitionAlgorithm.STATE_VERIFYING_2D, dueAt = now),
+            word("v_old", points = 4, state = SpacedRepetitionAlgorithm.STATE_VERIFYING_1D, dueAt = now - 5_000L)
+        )
+
+        val queue = SpacedRepetitionAlgorithm.buildVerificationQueue(pool, nowMs = now)
+        assertEquals(listOf("v_old", "v_new"), queue.map { it.id })
     }
 }
