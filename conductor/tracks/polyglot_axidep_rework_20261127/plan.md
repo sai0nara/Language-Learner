@@ -1,12 +1,12 @@
 # Implementation Plan: Implement Redeveloped Polyglot (`com.axidep`) PRD Logic
 
 ## Phase 1: Schema Evolution, Trainer Settings & Classic Polyglot Progression
-- [ ] Task: Evolve Room schema (`AppDatabase` v6), entities, DAOs, and importer seeding
-    - [ ] Write failing unit and Room persistence tests for `SrsReviewEntity` (`0–5` point fields, `UNSEEN` default), `LessonEntity` (`paradigmJson`), `ExamSessionEntity` / `ExamDao`, and `CurriculumImporter` / `importCurriculum` seeding
-    - [ ] Implement schema updates in `Entities.kt`, `ExamDao.kt`, `SrsDao.kt`, `LessonDao.kt`, `AppDatabase.kt` (`version = 6`, `fallbackToDestructiveMigration()`), and `CurriculumImporter.kt`
-    - [ ] Run unit tests and refactor for clarity and >80% coverage
-- [ ] Task: Implement `TrainerSettingsRepository` and selectable theme accent palettes
-    - [ ] Write failing unit tests for `TrainerSettingsRepository` (`SharedPreferences` persistence across restarts for `autoCheckEnabled`, `autoAdvanceEnabled`, `inputDifficultyMode`, `speakSelectedWordsEnabled`, `speakFullSentenceEnabled`, `isDarkTheme`, `accentPalette`)
+- [x] Task: Evolve Room schema (`AppDatabase` v6), entities, DAOs, and importer seeding (037ce55)
+    - [x] Write failing unit and Room persistence tests for `SrsReviewEntity` (`0–5` point fields, `UNSEEN` default), `LessonEntity` (`paradigmJson`), `ExamSessionEntity` / `ExamDao`, and `CurriculumImporter` / `importCurriculum` seeding
+    - [x] Implement schema updates in `Entities.kt`, `ExamDao.kt`, `SrsDao.kt`, `LessonDao.kt`, `AppDatabase.kt` (`version = 6`, `fallbackToDestructiveMigration()`), and `CurriculumImporter.kt`
+    - [x] Run unit tests and refactor for clarity and >80% coverage
+- [~] Task: Implement `TrainerSettingsRepository` and selectable theme accent palettes
+    - [~] Write failing unit tests for `TrainerSettingsRepository` (`SharedPreferences` persistence across restarts for `autoCheckEnabled`, `autoAdvanceEnabled`, `inputDifficultyMode`, `speakSelectedWordsEnabled`, `speakFullSentenceEnabled`, `isDarkTheme`, `accentPalette`)
     - [ ] Implement `TrainerSettingsRepository` and wire `accentPalette` + `isDarkTheme` into `LanguageLearnerViewModel`, `Theme.kt`, and `MainActivity.kt`
     - [ ] Run unit tests and verify >80% coverage
 - [ ] Task: Enforce strict `4.5 / 5.0` rolling-100 sentence gate, vocab score isolation, and progress reset
