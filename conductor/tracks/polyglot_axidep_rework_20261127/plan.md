@@ -1,6 +1,6 @@
 # Implementation Plan: Implement Redeveloped Polyglot (`com.axidep`) PRD Logic
 
-## Phase 1: Schema Evolution, Trainer Settings & Classic Polyglot Progression
+## Phase 1: Schema Evolution, Trainer Settings & Classic Polyglot Progression [checkpoint: 417723a]
 - [x] Task: Evolve Room schema (`AppDatabase` v6), entities, DAOs, and importer seeding (037ce55)
     - [x] Write failing unit and Room persistence tests for `SrsReviewEntity` (`0–5` point fields, `UNSEEN` default), `LessonEntity` (`paradigmJson`), `ExamSessionEntity` / `ExamDao`, and `CurriculumImporter` / `importCurriculum` seeding
     - [x] Implement schema updates in `Entities.kt`, `ExamDao.kt`, `SrsDao.kt`, `LessonDao.kt`, `AppDatabase.kt` (`version = 6`, `fallbackToDestructiveMigration()`), and `CurriculumImporter.kt`
@@ -13,11 +13,11 @@
     - [x] Write failing unit tests in `CurriculumProgressionTest` verifying `90/100` (`4.5`) unlock threshold without `70%` early-unlock shortcuts, assisted-attempt `isCorrect = false` recording, vocab isolation from `lesson_answers`, `vocabLearnedPercent` calculation, and per-lesson / full-course progress reset
     - [x] Implement updated progression, `vocabLearnedPercent`, `resetLessonProgress(lessonId)`, and `resetAllLearningProgress()` in `CurriculumRepository.kt` and `LanguageLearnerViewModel.kt`
     - [x] Run unit tests and refactor
-- [ ] Task: Conductor - User Manual Verification 'Phase 1: Schema Evolution, Trainer Settings & Classic Polyglot Progression' (Protocol in workflow.md)
+- [x] Task: Conductor - User Manual Verification 'Phase 1: Schema Evolution, Trainer Settings & Classic Polyglot Progression' (Protocol in workflow.md)
 
 ## Phase 2: Polyglot Words `0–5` Point Ladder, Browsable `Словарь` & `1d -> 2d -> 7d` Verification
-- [ ] Task: Replace FSRS v5 in `SpacedRepetitionAlgorithm` with deterministic Polyglot Words state machine
-    - [ ] Write failing unit tests in `SpacedRepetitionTest` for `UNSEEN -> LEARNING (0..3) -> VERIFYING_1D (4, +24h) -> VERIFYING_2D (4, +48h) -> VERIFYING_7D (4, +168h) -> LEARNED (5)`, `-2` mistake/peek rollback (`4 -> 2`, clamped at `0`), and `<= 15`-word active batch replenishment
+- [~] Task: Replace FSRS v5 in `SpacedRepetitionAlgorithm` with deterministic Polyglot Words state machine
+    - [~] Write failing unit tests in `SpacedRepetitionTest` for `UNSEEN -> LEARNING (0..3) -> VERIFYING_1D (4, +24h) -> VERIFYING_2D (4, +48h) -> VERIFYING_7D (4, +168h) -> LEARNED (5)`, `-2` mistake/peek rollback (`4 -> 2`, clamped at `0`), and `<= 15`-word active batch replenishment
     - [ ] Implement Polyglot Words state transitions, batch selection, and due-queue ordering in `SpacedRepetitionAlgorithm.kt` and `CurriculumRepository.kt`
     - [ ] Run unit tests and verify >80% coverage
 - [ ] Task: Rebuild `VocabDrillScreen` with `Тренировка` / `Словарь` tabs, Word Cards, and `+1 / -2` scoring
