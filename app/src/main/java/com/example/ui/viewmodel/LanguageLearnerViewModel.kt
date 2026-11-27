@@ -15,6 +15,10 @@ import com.example.data.model.SrsReviewEntity
 import com.example.data.model.VocabItemEntity
 import com.example.srs.SpacedRepetitionAlgorithm
 import com.example.data.repository.CurriculumRepository
+import com.example.data.settings.AccentPalette
+import com.example.data.settings.InputDifficultyMode
+import com.example.data.settings.TrainerSettings
+import com.example.data.settings.TrainerSettingsRepository
 import com.example.srs.ReviewGrade
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -27,7 +31,10 @@ import java.util.Locale
 class LanguageLearnerViewModel(application: Application) : AndroidViewModel(application) {
     private val db = AppDatabase.getInstance(application)
     val repository = CurriculumRepository(db)
+    val settingsRepository = TrainerSettingsRepository(application)
     val audioController = AudioController(application)
+
+    val trainerSettings: StateFlow<TrainerSettings> = settingsRepository.settings
 
     val allLessons: StateFlow<List<LessonEntity>> = repository.allLessons
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -50,7 +57,7 @@ class LanguageLearnerViewModel(application: Application) : AndroidViewModel(appl
     private val _activeSentences = MutableStateFlow<List<SentenceEntity>>(emptyList())
     val activeSentences: StateFlow<List<SentenceEntity>> = _activeSentences.asStateFlow()
 
-    private val _isDarkTheme = MutableStateFlow(true) // Default to sleek modern dark theme
+    private val _isDarkTheme = MutableStateFlow(settingsRepository.settings.value.isDarkTheme)
     val isDarkTheme: StateFlow<Boolean> = _isDarkTheme.asStateFlow()
 
     private val _dailyBlendedQueue = MutableStateFlow<List<SrsReviewEntity>>(emptyList())
@@ -94,8 +101,22 @@ class LanguageLearnerViewModel(application: Application) : AndroidViewModel(appl
     }
 
     fun toggleDarkTheme() {
-        _isDarkTheme.value = !_isDarkTheme.value
+        val next = !_isDarkTheme.value
+        _isDarkTheme.value = next
+        settingsRepository.setDarkTheme(next)
     }
+
+    fun setDarkTheme(enabled: Boolean) {
+        _isDarkTheme.value = enabled
+        settingsRepository.setDarkTheme(enabled)
+    }
+
+    fun setAutoCheckEnabled(enabled: Boolean) = settingsRepository.setAutoCheckEnabled(enabled)
+    fun setAutoAdvanceEnabled(enabled: Boolean) = settingsRepository.setAutoAdvanceEnabled(enabled)
+    fun setInputDifficultyMode(mode: InputDifficultyMode) = settingsRepository.setInputDifficultyMode(mode)
+    fun setSpeakSelectedWordsEnabled(enabled: Boolean) = settingsRepository.setSpeakSelectedWordsEnabled(enabled)
+    fun setSpeakFullSentenceEnabled(enabled: Boolean) = settingsRepository.setSpeakFullSentenceEnabled(enabled)
+    fun setAccentPalette(palette: AccentPalette) = settingsRepository.setAccentPalette(palette)
 
     fun playAudio(text: String, audioUri: String? = null, isTargetLanguage: Boolean = true) {
         val locale = if (isTargetLanguage) Locale("sr", "RS") else Locale("ru", "RU")

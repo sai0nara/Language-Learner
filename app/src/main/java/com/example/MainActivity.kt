@@ -44,8 +44,12 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val isDark by viewModel.isDarkTheme.collectAsStateWithLifecycle()
+            val settings by viewModel.trainerSettings.collectAsStateWithLifecycle()
 
-            LanguageLearnerTheme(darkTheme = isDark) {
+            LanguageLearnerTheme(
+                darkTheme = isDark,
+                accentPalette = settings.accentPalette
+            ) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     AppNavigation(viewModel = viewModel)
                 }
