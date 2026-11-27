@@ -73,7 +73,7 @@ fun CurriculumScreen(
 ) {
     val context = LocalContext.current
     val lessons by viewModel.allLessons.collectAsStateWithLifecycle()
-    val dueCount by viewModel.dueSrsCount.collectAsStateWithLifecycle()
+    val dueCount by viewModel.dueVerifyingCount.collectAsStateWithLifecycle()
     val isDark by viewModel.isDarkTheme.collectAsStateWithLifecycle()
 
     var selectedTabIndex by remember { mutableIntStateOf(0) }
@@ -424,7 +424,7 @@ fun SpacedRepetitionLauncherTab(
         Spacer(modifier = Modifier.height(20.dp))
 
         Text(
-            text = "Интервальное повторение (SM-2)",
+            text = "Повторение слов (1д • 2д • 7д)",
             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.onBackground
         )
@@ -433,9 +433,9 @@ fun SpacedRepetitionLauncherTab(
 
         Text(
             text = if (dueCount > 0)
-                "Карточек готово к повторению сегодня: $dueCount"
+                "Слов готово к проверке сегодня: $dueCount"
             else
-                "Отличная работа! Все слова и грамматические шаблоны повторены на сегодня.",
+                "Отличная работа! Все слова на интервальной проверке (1д • 2д • 7д) ждут своего срока.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp)

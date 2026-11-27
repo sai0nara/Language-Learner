@@ -12,7 +12,6 @@ import com.example.data.model.SentenceEntity
 import com.example.data.model.SrsReviewEntity
 import com.example.data.model.VocabItemEntity
 import com.example.data.repository.CurriculumRepository
-import com.example.srs.ReviewGrade
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After

@@ -19,7 +19,6 @@ import com.example.data.model.SentenceEntity
 import com.example.data.model.SrsReviewEntity
 import com.example.data.model.VocabItemEntity
 import com.example.data.repository.CurriculumRepository
-import com.example.srs.ReviewGrade
 import com.example.ui.screens.LessonDetailScreen
 import com.example.ui.screens.SentencePracticeScreen
 import com.example.ui.theme.LanguageLearnerTheme

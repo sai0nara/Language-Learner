@@ -1,14 +1,16 @@
 package com.example.qa
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -16,7 +18,7 @@ import org.robolectric.shadows.ShadowLooper
 
 /**
  * Page Object encapsulating Compose UI selectors, actions, and assertions
- * for [com.example.ui.screens.SpacedRepetitionScreen] and the SRS tab/launcher
+ * for [com.example.ui.screens.SpacedRepetitionScreen] and the 1d/2d/7d launcher
  * on [com.example.ui.screens.CurriculumScreen].
  */
 class SpacedRepetitionPage(private val composeRule: ComposeContentTestRule) {
@@ -37,13 +39,6 @@ class SpacedRepetitionPage(private val composeRule: ComposeContentTestRule) {
         }
     }
 
-    fun waitForCondition(timeoutMillis: Long = 5_000, condition: () -> Boolean): SpacedRepetitionPage = apply {
-        composeRule.waitUntil(timeoutMillis = timeoutMillis) {
-            ShadowLooper.idleMainLooper()
-            condition()
-        }
-    }
-
     fun tapSrsTab(): SpacedRepetitionPage = apply {
         waitForTag("tab_srs")
         composeRule.onNodeWithTag("tab_srs").performClick()
@@ -56,30 +51,50 @@ class SpacedRepetitionPage(private val composeRule: ComposeContentTestRule) {
         composeRule.waitForIdle()
     }
 
-    fun tapShowAnswer(): SpacedRepetitionPage = apply {
-        waitForTag("show_answer_button")
-        composeRule.onNodeWithTag("show_answer_button").performClick()
+    fun tapOption(optionText: String): SpacedRepetitionPage = apply {
+        waitForTag("option_card_$optionText")
+        composeRule.onAllNodesWithTag("option_card_$optionText")[0].performClick()
+    }
+
+    fun tapFirstWrongOption(correctTranslation: String): SpacedRepetitionPage = apply {
+        val matcher = hasTestTagPrefix("option_card_")
+        val semanticsNodes = composeRule.onAllNodes(matcher).fetchSemanticsNodes()
+        val wrongIndex = semanticsNodes.indexOfFirst {
+            it.config[SemanticsProperties.TestTag] != "option_card_$correctTranslation"
+        }
+        require(wrongIndex >= 0) { "No wrong option card found excluding '$correctTranslation'" }
+        composeRule.onAllNodes(matcher)[wrongIndex].performClick()
+    }
+
+    fun tapPeekCard(): SpacedRepetitionPage = apply {
+        waitForTag("srs_peek_card_button")
+        composeRule.onNodeWithTag("srs_peek_card_button").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        ShadowLooper.idleMainLooper()
+        composeRule.waitForIdle()
+    }
+
+    fun tapWordCardContinue(): SpacedRepetitionPage = apply {
+        waitForTag("word_card_continue_button")
+        composeRule.onNodeWithTag("word_card_continue_button").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        ShadowLooper.idleMainLooper()
+        composeRule.waitForIdle()
+    }
+
+    fun tapNextButton(): SpacedRepetitionPage = apply {
+        waitForTag("srs_next_button")
+        composeRule.onNodeWithTag("srs_next_button").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        ShadowLooper.idleMainLooper()
         composeRule.waitForIdle()
     }
 
     fun tapSpeakerButton(): SpacedRepetitionPage = apply {
-        composeRule.onNodeWithContentDescription("Озвучить карточку").performClick()
+        waitForTag("srs_pronounce_button")
+        composeRule.onNodeWithTag("srs_pronounce_button").performClick()
         composeRule.waitForIdle()
     }
-
-    fun tapGrade(tag: String): SpacedRepetitionPage = apply {
-        waitForTag(tag)
-        composeRule.onNodeWithTag(tag).performClick()
-        composeRule.waitForIdle()
-    }
-
-    fun tapGradeAgain(): SpacedRepetitionPage = tapGrade("grade_again")
-
-    fun tapGradeHard(): SpacedRepetitionPage = tapGrade("grade_hard")
-
-    fun tapGradeGood(): SpacedRepetitionPage = tapGrade("grade_good")
-
-    fun tapGradeEasy(): SpacedRepetitionPage = tapGrade("grade_easy")
 
     fun tapBackFromSrs(): SpacedRepetitionPage = apply {
         waitForTag("back_from_srs")
@@ -93,9 +108,16 @@ class SpacedRepetitionPage(private val composeRule: ComposeContentTestRule) {
         composeRule.waitForIdle()
     }
 
-    fun assertSrsBadgeCount(count: Int): SpacedRepetitionPage = apply {
-        waitForText(count.toString())
-        composeRule.onNodeWithText(count.toString()).assertIsDisplayed()
+    fun advanceDelay(millis: Long): SpacedRepetitionPage = apply {
+        composeRule.mainClock.advanceTimeBy(millis)
+        ShadowLooper.idleMainLooper()
+        composeRule.waitForIdle()
+    }
+
+    fun advanceFrame(): SpacedRepetitionPage = apply {
+        composeRule.mainClock.advanceTimeByFrame()
+        ShadowLooper.idleMainLooper()
+        composeRule.waitForIdle()
     }
 
     fun assertStartReviewEnabled(): SpacedRepetitionPage = apply {
@@ -109,37 +131,54 @@ class SpacedRepetitionPage(private val composeRule: ComposeContentTestRule) {
     }
 
     fun assertPromptText(expected: String): SpacedRepetitionPage = apply {
-        waitForTag("srs_prompt_text")
-        composeRule.onNodeWithTag("srs_prompt_text").assertTextEquals(expected)
+        waitForTag("srs_word_prompt")
+        composeRule.onNodeWithTag("srs_word_prompt")
+            .assertIsDisplayed()
+            .assertTextEquals(expected)
     }
 
-    fun assertAnswerText(expected: String): SpacedRepetitionPage = apply {
-        waitForTag("srs_answer_text")
-        composeRule.onNodeWithTag("srs_answer_text").assertTextEquals(expected)
+    fun assertStageBadge(expectedSubstring: String): SpacedRepetitionPage = apply {
+        waitForTag("srs_stage_badge")
+        composeRule.onNodeWithTag("srs_stage_badge")
+            .assertIsDisplayed()
+            .assertTextContains(expectedSubstring, substring = true)
     }
 
-    fun assertAnswerNotDisplayed(): SpacedRepetitionPage = apply {
-        composeRule.onAllNodesWithTag("srs_answer_text").assertCountEquals(0)
+    fun assertPointsBadge(expectedPoints: Int): SpacedRepetitionPage = apply {
+        waitForTag("srs_points_badge")
+        composeRule.onNodeWithTag("srs_points_badge")
+            .assertIsDisplayed()
+            .assertTextContains("$expectedPoints / 5")
     }
 
-    fun assertShowAnswerDisplayed(): SpacedRepetitionPage = apply {
-        waitForTag("show_answer_button")
-        composeRule.onNodeWithTag("show_answer_button").assertIsDisplayed()
+    fun assertOptionCount(expectedCount: Int): SpacedRepetitionPage = apply {
+        composeRule.onAllNodes(hasTestTagPrefix("option_card_")).assertCountEquals(expectedCount)
     }
 
-    fun assertShowAnswerNotDisplayed(): SpacedRepetitionPage = apply {
+    fun assertWordCardDisplayed(expectedWord: String? = null): SpacedRepetitionPage = apply {
+        waitForTag("word_card_view")
+        composeRule.onNodeWithTag("word_card_view").assertIsDisplayed()
+        if (expectedWord != null) {
+            composeRule.onNodeWithText(expectedWord).assertIsDisplayed()
+        }
+    }
+
+    fun assertLegacyControlsAbsent(): SpacedRepetitionPage = apply {
         composeRule.onAllNodesWithTag("show_answer_button").assertCountEquals(0)
-    }
-
-    fun assertGradeButtonsNotDisplayed(): SpacedRepetitionPage = apply {
         composeRule.onAllNodesWithTag("grade_again").assertCountEquals(0)
         composeRule.onAllNodesWithTag("grade_hard").assertCountEquals(0)
         composeRule.onAllNodesWithTag("grade_good").assertCountEquals(0)
         composeRule.onAllNodesWithTag("grade_easy").assertCountEquals(0)
     }
 
+    fun assertNextButtonDisplayed(): SpacedRepetitionPage = apply {
+        waitForTag("srs_next_button")
+        composeRule.onNodeWithTag("srs_next_button").assertIsDisplayed().assertIsEnabled()
+    }
+
     fun assertEmptyQueueDisplayed(): SpacedRepetitionPage = apply {
-        waitForText("Очередь чиста!")
+        waitForTag("srs_empty_state")
+        composeRule.onNodeWithTag("srs_empty_state").assertIsDisplayed()
         composeRule.onNodeWithText("Очередь чиста!").assertIsDisplayed()
         composeRule.onNodeWithTag("srs_done_back_button").assertIsDisplayed()
     }
@@ -149,7 +188,9 @@ class SpacedRepetitionPage(private val composeRule: ComposeContentTestRule) {
         composeRule.onNodeWithText(text, substring = substring).assertIsDisplayed()
     }
 
-    fun assertTextNotDisplayed(text: String): SpacedRepetitionPage = apply {
-        composeRule.onAllNodesWithText(text).assertCountEquals(0)
-    }
+    private fun hasTestTagPrefix(prefix: String) =
+        SemanticsMatcher("TestTag starts with $prefix") { node ->
+            val tag = node.config.getOrElse(SemanticsProperties.TestTag) { "" }
+            tag.startsWith(prefix)
+        }
 }

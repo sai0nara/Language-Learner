@@ -12,7 +12,6 @@ import com.example.data.model.SentenceEntity
 import com.example.data.model.SrsReviewEntity
 import com.example.data.model.VocabItemEntity
 import com.example.data.initial.InitialCurriculumData
-import com.example.srs.ReviewGrade
 import com.example.srs.SpacedRepetitionAlgorithm
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
@@ -22,7 +21,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.util.Calendar
 
 class CurriculumRepository(private val db: AppDatabase) {
     val allLessons: Flow<List<LessonEntity>> = db.lessonDao().getAllLessons()
@@ -239,72 +237,6 @@ class CurriculumRepository(private val db: AppDatabase) {
         db.srsDao().insertOrUpdate(updated)
         refreshLessonVocabProgress(updated.lessonId)
         updated
-    }
-
-    suspend fun recordSrsResult(item: SrsReviewEntity, grade: ReviewGrade) = withContext(Dispatchers.IO) {
-        val updated = SpacedRepetitionAlgorithm.calculateFsrsNextReview(item, grade)
-        db.srsDao().insertOrUpdate(updated)
-    }
-
-    /**
-     * First-Attempt Scoring Guard:
-     * Re-tests of AGAIN items within the same session do not inflate FSRS stability/intervals.
-     */
-    suspend fun recordImplicitSrsAttempt(
-        itemId: String,
-        itemType: String,
-        lessonId: String,
-        prompt: String,
-        answer: String,
-        secondaryText: String = "",
-        rating: ReviewGrade,
-        isFirstAttemptInSession: Boolean,
-        nowMs: Long = System.currentTimeMillis()
-    ) = withContext(Dispatchers.IO) {
-        if (!isFirstAttemptInSession) return@withContext
-        val existing = db.srsDao().getSrsItemById(itemId) ?: SrsReviewEntity(
-            id = itemId,
-            itemType = itemType,
-            lessonId = lessonId,
-            prompt = prompt,
-            answer = answer,
-            secondaryText = secondaryText,
-            nextReviewTimestamp = nowMs
-        )
-        val updated = SpacedRepetitionAlgorithm.calculateFsrsNextReview(existing, rating, nowMs)
-        db.srsDao().insertOrUpdate(updated)
-    }
-
-    suspend fun buildDailyBlendedReviewQueue(
-        nowMs: Long = System.currentTimeMillis()
-    ): List<SrsReviewEntity> = withContext(Dispatchers.IO) {
-        val lessons = db.lessonDao().getAllLessons().first()
-        val unlockedIds = lessons.filter { it.isUnlocked }.map { it.id }.toSet()
-        val activeLesson = lessons.firstOrNull { it.isUnlocked && !it.isCompleted }
-            ?: lessons.firstOrNull { it.isUnlocked }
-
-        val allItems = db.srsDao().getAllSrsItemsSync()
-        val overdue = allItems.filter { it.lessonId in unlockedIds && it.nextReviewTimestamp <= nowMs }
-        val activeItems = if (activeLesson != null) {
-            allItems.filter { it.lessonId == activeLesson.id }
-        } else {
-            emptyList()
-        }
-
-        val cal = Calendar.getInstance().apply {
-            timeInMillis = nowMs
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        val reviewedToday = db.srsDao().countReviewedSince(cal.timeInMillis)
-        SpacedRepetitionAlgorithm.buildDailyBlendedQueue(
-            overdueItems = overdue,
-            activeLessonItems = activeItems,
-            reviewedTodayCount = reviewedToday,
-            nowMs = nowMs
-        )
     }
 
     private val matrixMutex = Mutex()

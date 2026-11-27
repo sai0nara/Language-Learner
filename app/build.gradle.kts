@@ -91,7 +91,10 @@ android {
   testOptions {
     unitTests {
       isIncludeAndroidResources = true
-      all { it.jvmArgs("--enable-native-access=ALL-UNNAMED") }
+      all {
+        it.maxHeapSize = "2048m"
+        it.jvmArgs("--enable-native-access=ALL-UNNAMED")
+      }
     }
   }
   dependenciesInfo {

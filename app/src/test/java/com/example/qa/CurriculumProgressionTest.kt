@@ -576,12 +576,7 @@ class CurriculumProgressionTest {
         val initialAnswers = singletonDb.lessonAnswerDao().getTotalAnswersCount("lesson_1")
 
         // Act
-        viewModel.recordImplicitVocabAttempt(
-            vocab = vocab1,
-            isCorrect = true,
-            latencyMs = 1500L,
-            isFirstAttemptInSession = true
-        )
+        viewModel.recordWordAttempt(vocab = vocab1, isCorrect = true)
         // Wait for viewModelScope coroutine to finish before asserting and updating points
         val deadline = System.currentTimeMillis() + 3_000L
         while (System.currentTimeMillis() < deadline) {

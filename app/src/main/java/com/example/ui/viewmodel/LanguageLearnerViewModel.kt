@@ -13,13 +13,11 @@ import com.example.data.model.MatrixCellStat
 import com.example.data.model.SentenceEntity
 import com.example.data.model.SrsReviewEntity
 import com.example.data.model.VocabItemEntity
-import com.example.srs.SpacedRepetitionAlgorithm
 import com.example.data.repository.CurriculumRepository
 import com.example.data.settings.AccentPalette
 import com.example.data.settings.InputDifficultyMode
 import com.example.data.settings.TrainerSettings
 import com.example.data.settings.TrainerSettingsRepository
-import com.example.srs.ReviewGrade
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -38,12 +36,6 @@ class LanguageLearnerViewModel(application: Application) : AndroidViewModel(appl
 
     val allLessons: StateFlow<List<LessonEntity>> = repository.allLessons
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    val dueSrsItems: StateFlow<List<SrsReviewEntity>> = repository.getDueSrsItems()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    val dueSrsCount: StateFlow<Int> = repository.getDueSrsCount()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     val dueVerifyingItems: StateFlow<List<SrsReviewEntity>> = repository.getDueVerifyingItems()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -74,9 +66,6 @@ class LanguageLearnerViewModel(application: Application) : AndroidViewModel(appl
 
     private val _isDarkTheme = MutableStateFlow(settingsRepository.settings.value.isDarkTheme)
     val isDarkTheme: StateFlow<Boolean> = _isDarkTheme.asStateFlow()
-
-    private val _dailyBlendedQueue = MutableStateFlow<List<SrsReviewEntity>>(emptyList())
-    val dailyBlendedQueue: StateFlow<List<SrsReviewEntity>> = _dailyBlendedQueue.asStateFlow()
 
     private val _weakFilterCoords = MutableStateFlow<Set<String>>(emptySet())
     val weakFilterCoords: StateFlow<Set<String>> = _weakFilterCoords.asStateFlow()
@@ -161,13 +150,6 @@ class LanguageLearnerViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
-    fun recordReview(item: SrsReviewEntity, grade: ReviewGrade) {
-        viewModelScope.launch {
-            repository.recordSrsResult(item, grade)
-            _dailyBlendedQueue.value = _dailyBlendedQueue.value.filterNot { it.id == item.id }
-        }
-    }
-
     /**
      * Records answer for lesson (from Sentence Practice or Vocab Drill).
      * Recalculates grade = (correct / 100) * 5.0 in the rolling 100 window.
@@ -176,30 +158,6 @@ class LanguageLearnerViewModel(application: Application) : AndroidViewModel(appl
         viewModelScope.launch {
             repository.recordAnswer(lessonId, isCorrect)
             repository.evaluateTwoTierGates(lessonId)
-        }
-    }
-
-    fun recordImplicitVocabAttempt(
-        vocab: VocabItemEntity,
-        isCorrect: Boolean,
-        latencyMs: Long,
-        isFirstAttemptInSession: Boolean
-    ) {
-        viewModelScope.launch {
-            val rating = SpacedRepetitionAlgorithm.deriveVocabRating(isCorrect, latencyMs)
-            repository.recordImplicitSrsAttempt(
-                itemId = vocab.id,
-                itemType = "VOCAB",
-                lessonId = vocab.lessonId,
-                prompt = vocab.targetWord,
-                answer = vocab.sourceTranslation,
-                secondaryText = vocab.targetWordLatin,
-                rating = rating,
-                isFirstAttemptInSession = isFirstAttemptInSession
-            )
-            if (isFirstAttemptInSession) {
-                repository.refreshLessonVocabProgress(vocab.lessonId)
-            }
         }
     }
 
@@ -212,22 +170,6 @@ class LanguageLearnerViewModel(application: Application) : AndroidViewModel(appl
         isFirstAttemptInSession: Boolean
     ) {
         viewModelScope.launch {
-            val rating = SpacedRepetitionAlgorithm.deriveSentenceRating(
-                isCorrect = isCorrect,
-                latencyMs = latencyMs,
-                tileReturns = tileReturns,
-                grammarOpenedMidAttempt = grammarOpenedMidAttempt
-            )
-            repository.recordImplicitSrsAttempt(
-                itemId = sentence.id,
-                itemType = "SENTENCE",
-                lessonId = sentence.lessonId,
-                prompt = sentence.sourceSentence,
-                answer = sentence.targetSentence,
-                secondaryText = sentence.targetSentenceLatin,
-                rating = rating,
-                isFirstAttemptInSession = isFirstAttemptInSession
-            )
             if (isFirstAttemptInSession) {
                 repository.recordSentenceAnswer(sentence.lessonId, isCorrect, isAssisted = grammarOpenedMidAttempt)
                 repository.recordMatrixCellAttempt(
@@ -237,12 +179,6 @@ class LanguageLearnerViewModel(application: Application) : AndroidViewModel(appl
                     latencyMs = latencyMs
                 )
             }
-        }
-    }
-
-    fun refreshDailyBlendedQueue() {
-        viewModelScope.launch {
-            _dailyBlendedQueue.value = repository.buildDailyBlendedReviewQueue()
         }
     }
 
