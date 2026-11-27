@@ -58,8 +58,10 @@ class CurriculumRepository(private val db: AppDatabase) {
             db.grammarDao().insertGrammarGuides(guides)
             db.sentenceDao().insertSentences(sentences)
 
-            // Seed initial SRS cards from vocab
+            // Seed initial SRS cards from vocab (0-5 Polyglot Words state: UNSEEN)
+            val nowMs = System.currentTimeMillis()
             val srsItems = vocab.mapIndexed { idx, v ->
+                val ts = nowMs - (idx * 60_000L)
                 SrsReviewEntity(
                     id = v.id,
                     itemType = "VOCAB",
@@ -70,7 +72,12 @@ class CurriculumRepository(private val db: AppDatabase) {
                     repetition = 0,
                     intervalDays = 1,
                     easeFactor = 2.5f,
-                    nextReviewTimestamp = System.currentTimeMillis() - (idx * 60_000L) // Some due right away
+                    nextReviewTimestamp = ts,
+                    state = "UNSEEN",
+                    points = 0,
+                    exposures = 0,
+                    verificationStage = 0,
+                    dueAt = ts
                 )
             }
             db.srsDao().insertAll(srsItems)
@@ -332,6 +339,7 @@ class CurriculumRepository(private val db: AppDatabase) {
     suspend fun enrollInSrs(vocab: VocabItemEntity) = withContext(Dispatchers.IO) {
         val existing = db.srsDao().getSrsItemById(vocab.id)
         if (existing == null) {
+            val nowMs = System.currentTimeMillis()
             val newItem = SrsReviewEntity(
                 id = vocab.id,
                 itemType = "VOCAB",
@@ -342,7 +350,12 @@ class CurriculumRepository(private val db: AppDatabase) {
                 repetition = 0,
                 intervalDays = 1,
                 easeFactor = 2.5f,
-                nextReviewTimestamp = System.currentTimeMillis()
+                nextReviewTimestamp = nowMs,
+                state = "UNSEEN",
+                points = 0,
+                exposures = 0,
+                verificationStage = 0,
+                dueAt = nowMs
             )
             db.srsDao().insertOrUpdate(newItem)
         }
@@ -350,14 +363,26 @@ class CurriculumRepository(private val db: AppDatabase) {
 
     suspend fun importCurriculum(result: ImportResult) = withContext(Dispatchers.IO) {
         if (result.lessons.isNotEmpty()) {
-            // Ensure first imported lesson is unlocked by default
+            // Ensure first imported lesson is unlocked by default, subsequent lessons locked, and stats reset
             val adjusted = result.lessons.mapIndexed { idx, lesson ->
-                lesson.copy(isUnlocked = if (idx == 0) true else lesson.isUnlocked, masteryScore = 0f)
+                val unlocked = idx == 0
+                lesson.copy(
+                    isUnlocked = unlocked,
+                    isCompleted = false,
+                    masteryScore = 0f,
+                    correctAnswersInLast100 = 0,
+                    totalAnswersInLast100 = 0,
+                    vocabLearnedPercent = 0,
+                    vocabMastery = 0f,
+                    practiceScore = 0f,
+                    status = if (unlocked) LessonStatus.AVAILABLE.name else LessonStatus.LOCKED.name
+                )
             }
             db.lessonDao().insertLessons(adjusted)
         }
         if (result.vocabItems.isNotEmpty()) {
             db.vocabDao().insertVocabItems(result.vocabItems)
+            val nowMs = System.currentTimeMillis()
             val srsItems = result.vocabItems.map { v ->
                 SrsReviewEntity(
                     id = v.id,
@@ -369,7 +394,12 @@ class CurriculumRepository(private val db: AppDatabase) {
                     repetition = 0,
                     intervalDays = 1,
                     easeFactor = 2.5f,
-                    nextReviewTimestamp = System.currentTimeMillis()
+                    nextReviewTimestamp = nowMs,
+                    state = "UNSEEN",
+                    points = 0,
+                    exposures = 0,
+                    verificationStage = 0,
+                    dueAt = nowMs
                 )
             }
             db.srsDao().insertAll(srsItems)

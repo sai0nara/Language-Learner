@@ -51,6 +51,25 @@ interface LessonDao {
         matrixStatsJson: String
     )
 
+    @Query("UPDATE lessons SET vocabLearnedPercent = :percent, vocabMastery = :mastery WHERE id = :id")
+    suspend fun updateVocabProgress(id: String, percent: Int, mastery: Float)
+
+    @Query(
+        "UPDATE lessons SET isCompleted = 0, masteryScore = 0.0, correctAnswersInLast100 = 0, " +
+            "totalAnswersInLast100 = 0, practiceScore = 0.0, matrixStatsJson = '{}', " +
+            "status = CASE WHEN isUnlocked = 1 THEN 'AVAILABLE' ELSE 'LOCKED' END WHERE id = :id"
+    )
+    suspend fun resetLessonProgress(id: String)
+
+    @Query(
+        "UPDATE lessons SET isCompleted = 0, masteryScore = 0.0, correctAnswersInLast100 = 0, " +
+            "totalAnswersInLast100 = 0, practiceScore = 0.0, vocabLearnedPercent = 0, " +
+            "vocabMastery = 0.0, unresolvedLapses = 0, medianAssemblyMs = 0, matrixStatsJson = '{}', " +
+            "isUnlocked = CASE WHEN orderIndex = 1 THEN 1 ELSE 0 END, " +
+            "status = CASE WHEN orderIndex = 1 THEN 'AVAILABLE' ELSE 'LOCKED' END"
+    )
+    suspend fun resetAllLearningProgress()
+
     @Query("DELETE FROM lessons WHERE id = :id")
     suspend fun deleteLesson(id: String)
 

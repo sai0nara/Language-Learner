@@ -49,7 +49,9 @@ data class LessonEntity(
     val practiceScore: Float = 0f,
     val unresolvedLapses: Int = 0,
     val medianAssemblyMs: Long = 0L,
-    val matrixStatsJson: String = "{}"
+    val matrixStatsJson: String = "{}",
+    val vocabLearnedPercent: Int = 0,
+    val paradigmJson: String = "{}"
 )
 
 @Entity(
@@ -159,12 +161,26 @@ data class SrsReviewEntity(
     val easeFactor: Float = 2.5f,     // Legacy SM-2 ease factor (kept for compatibility)
     val nextReviewTimestamp: Long = System.currentTimeMillis(),
     val lastQuality: Int = 0,         // 0 to 5
-    val state: String = "NEW",        // NEW, LEARNING, REVIEW, RELEARNING
-    val stability: Float = 0f,        // FSRS stability in days
-    val difficulty: Float = 5.0f,     // FSRS difficulty (1.0 - 10.0)
+    val state: String = "UNSEEN",     // UNSEEN, LEARNING, VERIFYING_1D, VERIFYING_2D, VERIFYING_7D, LEARNED
+    val points: Int = 0,              // Polyglot Words 0..5 point ladder
+    val exposures: Int = 0,
+    val verificationStage: Int = 0,   // 0=learning, 1=1d, 2=2d, 3=7d, 4=learned
+    val dueAt: Long = nextReviewTimestamp,
+    val stability: Float = 0f,        // Legacy FSRS stability (removed in Phase 2)
+    val difficulty: Float = 5.0f,     // Legacy FSRS difficulty (removed in Phase 2)
     val elapsedDays: Int = 0,
     val scheduledDays: Int = 0,
     val reps: Int = 0,
     val lapses: Int = 0,
     val lastReviewedAt: Long? = null
+)
+
+@Entity(tableName = "exam_sessions")
+data class ExamSessionEntity(
+    @PrimaryKey val id: String,
+    val completedAt: Long,
+    val totalQuestions: Int,
+    val totalCorrect: Int,
+    val overallGrade: Float,
+    val perLessonGradesJson: String = "{}"
 )

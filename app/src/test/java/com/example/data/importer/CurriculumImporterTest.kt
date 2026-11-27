@@ -148,4 +148,49 @@ class CurriculumImporterTest {
         val xmlFallbackResult = CurriculumImporter.parseXml(xmlWithoutTokens)
         assertEquals("[\"Ja\",\"radim\"]", xmlFallbackResult.sentences.single().tokensJson)
     }
+
+    @Test
+    fun `parseJson parses optional paradigm object, vocab exampleSentence, and sentence matrix coordinates`() {
+        val json = """
+            {
+              "lessons": [
+                {
+                  "id": "custom_p1",
+                  "title": "Paradigm Lesson",
+                  "paradigm": {
+                    "pronouns": ["ja", "ti"],
+                    "verbs": ["radim", "radiš"]
+                  },
+                  "vocab": [
+                    {
+                      "targetWord": "радити",
+                      "targetWordLatin": "raditi",
+                      "sourceTranslation": "работать",
+                      "partOfSpeech": "Глагол",
+                      "exampleSentence": "Ja radim danas."
+                    }
+                  ],
+                  "sentences": [
+                    {
+                      "sourceSentence": "Я работал",
+                      "targetSentence": "Ја сам радио",
+                      "targetSentenceLatin": "Ja sam radio",
+                      "matrixTense": "PAST",
+                      "matrixForm": "AFFIRMATIVE",
+                      "personGroup": "1SG"
+                    }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val result = CurriculumImporter.parseJson(json)
+        assertEquals(1, result.lessons.size)
+        assertTrue(result.lessons[0].paradigmJson.contains("pronouns"))
+        assertEquals("Ja radim danas.", result.vocabItems[0].exampleSentence)
+        assertEquals("PAST", result.sentences[0].matrixTense)
+        assertEquals("AFFIRMATIVE", result.sentences[0].matrixForm)
+        assertEquals("1SG", result.sentences[0].personGroup)
+    }
 }

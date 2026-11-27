@@ -57,6 +57,7 @@ object CurriculumImporter {
                         val latin = (vMap["targetWordLatin"] as? String) ?: ""
                         val translation = (vMap["sourceTranslation"] as? String) ?: ""
                         val pos = (vMap["partOfSpeech"] as? String) ?: "Word"
+                        val exampleSentence = (vMap["exampleSentence"] as? String) ?: ""
                         val distractors = (vMap["distractors"] as? List<String>) ?: emptyList()
                         val audioUri = (vMap["audioUri"] as? String) ?: ""
 
@@ -67,6 +68,7 @@ object CurriculumImporter {
                             targetWordLatin = latin,
                             sourceTranslation = translation,
                             partOfSpeech = pos,
+                            exampleSentence = exampleSentence,
                             distractorsJson = moshi.adapter<List<String>>(
                                 Types.newParameterizedType(List::class.java, String::class.java)
                             ).toJson(distractors),
@@ -103,6 +105,9 @@ object CurriculumImporter {
                         val distractors = (sMap["distractors"] as? List<String>) ?: emptyList()
                         val hint = (sMap["hint"] as? String) ?: ""
                         val audioUri = (sMap["audioUri"] as? String) ?: ""
+                        val matrixTense = (sMap["matrixTense"] as? String) ?: "PRESENT"
+                        val matrixForm = (sMap["matrixForm"] as? String) ?: "AFFIRMATIVE"
+                        val personGroup = (sMap["personGroup"] as? String) ?: "1SG"
 
                         val strListAdapter = moshi.adapter<List<String>>(
                             Types.newParameterizedType(List::class.java, String::class.java)
@@ -117,9 +122,17 @@ object CurriculumImporter {
                             tokensJson = strListAdapter.toJson(tokens),
                             distractorTokensJson = strListAdapter.toJson(distractors),
                             grammarHint = hint,
-                            audioUri = audioUri
+                            audioUri = audioUri,
+                            matrixTense = matrixTense,
+                            matrixForm = matrixForm,
+                            personGroup = personGroup
                         )
                     } ?: emptyList()
+
+                    val paradigmRaw = lessonMap["paradigm"] as? Map<String, Any>
+                    val paradigmJson = if (paradigmRaw != null) {
+                        moshi.adapter(Any::class.java).toJson(paradigmRaw)
+                    } else "{}"
 
                     vocabList.addAll(vItems)
                     sentenceList.addAll(sItems)
@@ -133,7 +146,8 @@ object CurriculumImporter {
                             grammarFocus = grammarFocus,
                             level = level,
                             vocabCount = vItems.size,
-                            sentenceCount = sItems.size
+                            sentenceCount = sItems.size,
+                            paradigmJson = paradigmJson
                         )
                     )
                 }
