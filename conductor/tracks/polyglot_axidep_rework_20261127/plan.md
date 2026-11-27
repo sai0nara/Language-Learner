@@ -9,10 +9,10 @@
     - [x] Write failing unit tests for `TrainerSettingsRepository` (`SharedPreferences` persistence across restarts for `autoCheckEnabled`, `autoAdvanceEnabled`, `inputDifficultyMode`, `speakSelectedWordsEnabled`, `speakFullSentenceEnabled`, `isDarkTheme`, `accentPalette`)
     - [x] Implement `TrainerSettingsRepository` and wire `accentPalette` + `isDarkTheme` into `LanguageLearnerViewModel`, `Theme.kt`, and `MainActivity.kt`
     - [x] Run unit tests and verify >80% coverage
-- [~] Task: Enforce strict `4.5 / 5.0` rolling-100 sentence gate, vocab score isolation, and progress reset
-    - [~] Write failing unit tests in `CurriculumProgressionTest` verifying `90/100` (`4.5`) unlock threshold without `70%` early-unlock shortcuts, assisted-attempt `isCorrect = false` recording, vocab isolation from `lesson_answers`, `vocabLearnedPercent` calculation, and per-lesson / full-course progress reset
-    - [ ] Implement updated progression, `vocabLearnedPercent`, `resetLessonProgress(lessonId)`, and `resetAllLearningProgress()` in `CurriculumRepository.kt` and `LanguageLearnerViewModel.kt`
-    - [ ] Run unit tests and refactor
+- [x] Task: Enforce strict `4.5 / 5.0` rolling-100 sentence gate, vocab score isolation, and progress reset (3bb83ba)
+    - [x] Write failing unit tests in `CurriculumProgressionTest` verifying `90/100` (`4.5`) unlock threshold without `70%` early-unlock shortcuts, assisted-attempt `isCorrect = false` recording, vocab isolation from `lesson_answers`, `vocabLearnedPercent` calculation, and per-lesson / full-course progress reset
+    - [x] Implement updated progression, `vocabLearnedPercent`, `resetLessonProgress(lessonId)`, and `resetAllLearningProgress()` in `CurriculumRepository.kt` and `LanguageLearnerViewModel.kt`
+    - [x] Run unit tests and refactor
 - [ ] Task: Conductor - User Manual Verification 'Phase 1: Schema Evolution, Trainer Settings & Classic Polyglot Progression' (Protocol in workflow.md)
 
 ## Phase 2: Polyglot Words `0–5` Point Ladder, Browsable `Словарь` & `1d -> 2d -> 7d` Verification
