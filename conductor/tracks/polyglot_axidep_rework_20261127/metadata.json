@@ -1,0 +1,8 @@
+{
+  "track_id": "polyglot_axidep_rework_20261127",
+  "type": "feature",
+  "status": "new",
+  "created_at": "2026-11-27T12:03:18Z",
+  "updated_at": "2026-11-27T12:03:18Z",
+  "description": "Implement redeveloped Polyglot (com.axidep) PRD logic across progression, endless sentence practice, 0-5 word trainer, exam mode, and pronunciation mode"
+}

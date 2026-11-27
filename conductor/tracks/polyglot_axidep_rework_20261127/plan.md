@@ -1,0 +1,70 @@
+# Implementation Plan: Implement Redeveloped Polyglot (`com.axidep`) PRD Logic
+
+## Phase 1: Schema Evolution, Trainer Settings & Classic Polyglot Progression
+- [ ] Task: Evolve Room schema (`AppDatabase` v6), entities, DAOs, and importer seeding
+    - [ ] Write failing unit and Room persistence tests for `SrsReviewEntity` (`0–5` point fields, `UNSEEN` default), `LessonEntity` (`paradigmJson`), `ExamSessionEntity` / `ExamDao`, and `CurriculumImporter` / `importCurriculum` seeding
+    - [ ] Implement schema updates in `Entities.kt`, `ExamDao.kt`, `SrsDao.kt`, `LessonDao.kt`, `AppDatabase.kt` (`version = 6`, `fallbackToDestructiveMigration()`), and `CurriculumImporter.kt`
+    - [ ] Run unit tests and refactor for clarity and >80% coverage
+- [ ] Task: Implement `TrainerSettingsRepository` and selectable theme accent palettes
+    - [ ] Write failing unit tests for `TrainerSettingsRepository` (`SharedPreferences` persistence across restarts for `autoCheckEnabled`, `autoAdvanceEnabled`, `inputDifficultyMode`, `speakSelectedWordsEnabled`, `speakFullSentenceEnabled`, `isDarkTheme`, `accentPalette`)
+    - [ ] Implement `TrainerSettingsRepository` and wire `accentPalette` + `isDarkTheme` into `LanguageLearnerViewModel`, `Theme.kt`, and `MainActivity.kt`
+    - [ ] Run unit tests and verify >80% coverage
+- [ ] Task: Enforce strict `4.5 / 5.0` rolling-100 sentence gate, vocab score isolation, and progress reset
+    - [ ] Write failing unit tests in `CurriculumProgressionTest` verifying `90/100` (`4.5`) unlock threshold without `70%` early-unlock shortcuts, assisted-attempt `isCorrect = false` recording, vocab isolation from `lesson_answers`, `vocabLearnedPercent` calculation, and per-lesson / full-course progress reset
+    - [ ] Implement updated progression, `vocabLearnedPercent`, `resetLessonProgress(lessonId)`, and `resetAllLearningProgress()` in `CurriculumRepository.kt` and `LanguageLearnerViewModel.kt`
+    - [ ] Run unit tests and refactor
+- [ ] Task: Conductor - User Manual Verification 'Phase 1: Schema Evolution, Trainer Settings & Classic Polyglot Progression' (Protocol in workflow.md)
+
+## Phase 2: Polyglot Words `0–5` Point Ladder, Browsable `Словарь` & `1d -> 2d -> 7d` Verification
+- [ ] Task: Replace FSRS v5 in `SpacedRepetitionAlgorithm` with deterministic Polyglot Words state machine
+    - [ ] Write failing unit tests in `SpacedRepetitionTest` for `UNSEEN -> LEARNING (0..3) -> VERIFYING_1D (4, +24h) -> VERIFYING_2D (4, +48h) -> VERIFYING_7D (4, +168h) -> LEARNED (5)`, `-2` mistake/peek rollback (`4 -> 2`, clamped at `0`), and `<= 15`-word active batch replenishment
+    - [ ] Implement Polyglot Words state transitions, batch selection, and due-queue ordering in `SpacedRepetitionAlgorithm.kt` and `CurriculumRepository.kt`
+    - [ ] Run unit tests and verify >80% coverage
+- [ ] Task: Rebuild `VocabDrillScreen` with `Тренировка` / `Словарь` tabs, Word Cards, and `+1 / -2` scoring
+    - [ ] Write failing Robolectric Compose UI tests in `VocabDrillTest` for non-penalized `Словарь` browsing, `15`-word batch cap, `exposures == 0` Word Card introduction, mid-prompt `"Карточка слова"` `-2` penalty, wrong-answer Word Card reveal, and `autoAdvanceEnabled` (`"Дальше"`) behavior
+    - [ ] Implement segmented `Тренировка` / `Словарь` UI, Word Card component, `<points>/5` badge, and isolated `recordVocabAttempt` wiring in `VocabDrillScreen.kt`
+    - [ ] Run Compose UI tests and refactor
+- [ ] Task: Update `SpacedRepetitionScreen` (`Повторение`) to contextual `2x2` + Word Card verification
+    - [ ] Write failing Robolectric Compose UI tests verifying due unlocked-lesson `VERIFYING_*` queue ordering, `2x2` verification quiz without manual 4-grade buttons, `-2` rollback on error, and clean-queue summary
+    - [ ] Implement updated verification quiz flow in `SpacedRepetitionScreen.kt`
+    - [ ] Run Compose UI tests and refactor
+- [ ] Task: Conductor - User Manual Verification 'Phase 2: Polyglot Words 0–5 Point Ladder, Browsable Словарь & 1d -> 2d -> 7d Verification' (Protocol in workflow.md)
+
+## Phase 3: Endless Sentence Trainer, `"Ой, ошибся"` Undo, Auto-Check/Advance & Context-Synced `3x3` Hints
+- [ ] Task: Build `LessonParadigmGenerator` for `50+` combinatorial permutations per lesson
+    - [ ] Write failing unit tests verifying `>= 50` distinct Affirmative / Negative / Interrogative permutations per lesson across all 16 lessons (and custom `paradigmJson`), non-repeating consecutive prompts, and disjoint morphological distractors
+    - [ ] Implement `LessonParadigmGenerator.kt` and paradigm definitions in `InitialCurriculumData.kt`
+    - [ ] Run unit tests and verify >80% coverage
+- [ ] Task: Extract context-synchronized `GrammarQuickHintSheet` in `GrammarMatrixScreen`
+    - [ ] Write failing Robolectric Compose UI tests in `GrammarMatrixTest` verifying `(matrixTense, matrixForm)` cell pre-selection and fallback table safety
+    - [ ] Implement reusable `GrammarQuickHintSheet` in `GrammarMatrixScreen.kt`
+    - [ ] Run Compose UI tests and refactor
+- [ ] Task: Upgrade `SentencePracticeScreen` for endless loop, `"Ой, ошибся"`, auto-check/advance, per-word audio, and `KEYBOARD` mode
+    - [ ] Write failing Robolectric Compose UI tests in `SentencePracticeTest` for endless prompt generation, `"Ой, ошибся"` (`undo_last_word_button`), `autoCheckEnabled` (`true` vs `false`), `autoAdvanceEnabled` (`true` vs `"Дальше"`), `speakSelectedWordsEnabled` / `speakFullSentenceEnabled` gating, `?` assisted `0`-credit rule, and `KEYBOARD` input mode
+    - [ ] Implement upgraded trainer mechanics in `SentencePracticeScreen.kt` and `LanguageLearnerViewModel.kt`
+    - [ ] Run Compose UI tests and refactor
+- [ ] Task: Conductor - User Manual Verification 'Phase 3: Endless Sentence Trainer, `"Ой, ошибся"` Undo, Auto-Check/Advance & Context-Synced `3x3` Hints' (Protocol in workflow.md)
+
+## Phase 4: Multi-Lesson Exam Mode (`Экзамен`), Offline Pronunciation Mode (`Произношение`) & Dashboard UI
+- [ ] Task: Implement `SpeechRecognitionHelper` and `SPEECH` oral input mode
+    - [ ] Write failing unit and UI tests for Serbian Cyrillic-to-Latin Vukova-Gajeva transliteration, top-5 hypothesis matching, `AudioController.stop()` pre-listen handoff, `ERROR_SPEECH_TIMEOUT` non-penalty, and permission/unavailable fallback to `TILES`
+    - [ ] Declare `android.permission.RECORD_AUDIO` in `AndroidManifest.xml`, implement `SpeechRecognitionHelper.kt`, and integrate `SPEECH` mode into `SentencePracticeScreen.kt`
+    - [ ] Run unit and Compose UI tests and verify >80% coverage
+- [ ] Task: Implement `ExamScreen` (`Экзамен`) and exam history persistence
+    - [ ] Write failing unit and Robolectric Compose UI tests (`ExamModeTest`) for unlocked-only lesson multi-selection, `10 * K` interleaved task generation, hidden `?` hints, `"Ой, ошибся"` + `autoCheckEnabled`/`autoAdvanceEnabled` support, isolated `ExamSessionEntity` grading, and `"Повторить урок N"` navigation
+    - [ ] Implement `ExamScreen.kt` and exam session state in `LanguageLearnerViewModel.kt` and `CurriculumRepository.kt`
+    - [ ] Run unit and Compose UI tests and refactor
+- [ ] Task: Update `CurriculumScreen` (4 tabs + Trainer Settings sheet) and `LessonDetailScreen`
+    - [ ] Write failing Robolectric Compose UI tests in `CurriculumAndImportUiTest` for the 4-tab `TabRow` (`Уроки`, `Повторение`, `Экзамен`, `Импорт`), `settings_button` sheet toggles, `vocabLearnedPercent%` badge, and `"Сбросить прогресс урока"` confirmation dialog
+    - [ ] Implement UI updates in `CurriculumScreen.kt`, `LessonDetailScreen.kt`, and `MainActivity.kt`
+    - [ ] Run full `testDebugUnitTest` suite and refactor
+- [ ] Task: Conductor - User Manual Verification 'Phase 4: Multi-Lesson Exam Mode (`Экзамен`), Offline Pronunciation Mode (`Произношение`) & Dashboard UI' (Protocol in workflow.md)
+
+## Phase 5: Product Documentation (`Docs/psd/`, `Docs/tests/`, `Docs/index.md`) & LLM Wiki Synchronization
+- [ ] Task: Update `Docs/psd/`, `Docs/tests/`, and `Docs/index.md` for all 9 Polyglot features
+    - [ ] Update all 7 existing `Docs/psd/*.md` and `Docs/tests/*.md` to match the implemented Polyglot architecture and test suites
+    - [ ] Create `Docs/psd/exam-mode.md`, `Docs/tests/exam-mode.md`, `Docs/psd/pronunciation-mode.md`, and `Docs/tests/pronunciation-mode.md`, and promote both features in `Docs/index.md`
+- [ ] Task: Synchronize `wiki/` vault pages and run full verification gates
+    - [ ] Update `wiki/service/overview.md`, `wiki/modules/data-layer.md`, `wiki/modules/srs-and-audio.md`, `wiki/modules/ui-layer.md`, and `wiki/tests/unit-and-ui-tests.md` with current citations and dates
+    - [ ] Execute `./gradlew --no-daemon testDebugUnitTest`, `./gradlew --no-daemon assembleDebug`, `python3 wiki/lint.py`, and `python3 wiki/test_lint.py` confirming zero errors
+- [ ] Task: Conductor - User Manual Verification 'Phase 5: Product Documentation (`Docs/psd/`, `Docs/tests/`, `Docs/index.md`) & LLM Wiki Synchronization' (Protocol in workflow.md)
