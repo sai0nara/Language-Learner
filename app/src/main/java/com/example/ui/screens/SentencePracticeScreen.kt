@@ -1,8 +1,15 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -33,11 +41,14 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,6 +57,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -63,9 +75,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.audio.SpeechRecognitionHelper
+import com.example.audio.SpeechRecognizerController
+import com.example.audio.SpeechUiState
 import com.example.data.generator.LessonParadigmGenerator
 import com.example.data.model.LessonEntity
 import com.example.data.model.SentenceEntity
@@ -117,6 +137,45 @@ fun SentencePracticeScreen(
     val placedTokens = remember { mutableStateListOf<String>() }
     val poolTokens = remember { mutableStateListOf<String>() }
     var typedAnswer by remember { mutableStateOf("") }
+    var speechTranscript by remember { mutableStateOf("") }
+    var speechUiState by remember { mutableStateOf(SpeechUiState.IDLE) }
+    var speechStatusMessage by remember { mutableStateOf("Нажмите микрофон и произнесите перевод") }
+
+    val speechController = remember(context) {
+        SpeechRecognizerController(
+            context = context,
+            onStopAudio = { viewModel.audioController.stop() },
+            onStateChange = { speechUiState = it },
+            onTranscript = { text, _ -> speechTranscript = text },
+            onStatusMessage = { msg -> speechStatusMessage = msg }
+        )
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, speechController) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                speechController.destroy()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            speechController.destroy()
+        }
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            val expectedTarget = currentSentence?.let { it.targetSentenceLatin.ifBlank { it.targetSentence } }.orEmpty()
+            speechController.startListening("sr-RS", expectedTarget)
+        } else {
+            speechUiState = SpeechUiState.PERMISSION_REQUIRED
+            speechStatusMessage = "Требуется разрешение на использование микрофона."
+        }
+    }
 
     var validationResult by remember { mutableStateOf<Boolean?>(null) }
     var feedbackMessage by remember { mutableStateOf("") }
@@ -138,6 +197,9 @@ fun SentencePracticeScreen(
         placedTokens.clear()
         poolTokens.clear()
         typedAnswer = ""
+        speechTranscript = ""
+        speechUiState = SpeechUiState.IDLE
+        speechStatusMessage = "Нажмите микрофон и произнесите перевод"
         validationResult = null
         feedbackMessage = ""
         attemptStartMs = System.currentTimeMillis()
@@ -210,10 +272,13 @@ fun SentencePracticeScreen(
 
         val currentTarget = active.targetSentenceLatin.ifBlank { active.targetSentence }
         val expectedTokens = expectedTokensFor(active)
-        val userTokens = if (settings.inputDifficultyMode == InputDifficultyMode.KEYBOARD) {
-            typedAnswer.trim().split(Regex("\\s+")).map { cleanToken(it) }.filter { it.isNotBlank() }
-        } else {
-            placedTokens.map { cleanToken(it) }.filter { it.isNotBlank() }
+        val userTokens = when (settings.inputDifficultyMode) {
+            InputDifficultyMode.KEYBOARD ->
+                typedAnswer.trim().split(Regex("\\s+")).map { cleanToken(it) }.filter { it.isNotBlank() }
+            InputDifficultyMode.SPEECH ->
+                SpeechRecognitionHelper.normalizeTokens(speechTranscript)
+            InputDifficultyMode.TILES ->
+                placedTokens.map { cleanToken(it) }.filter { it.isNotBlank() }
         }
 
         val isCorrect = userTokens == expectedTokens
@@ -523,8 +588,104 @@ fun SentencePracticeScreen(
             Spacer(modifier = Modifier.height(12.dp))
 
             val isKeyboardMode = settings.inputDifficultyMode == InputDifficultyMode.KEYBOARD
+            val isSpeechMode = settings.inputDifficultyMode == InputDifficultyMode.SPEECH
 
-            if (isKeyboardMode) {
+            if (isSpeechMode) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    val currentTarget = activeSentence.targetSentenceLatin.ifBlank { activeSentence.targetSentence }
+                    FloatingActionButton(
+                        onClick = {
+                            if (speechUiState == SpeechUiState.LISTENING) {
+                                speechController.stopListening()
+                            } else {
+                                val granted = ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.RECORD_AUDIO
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (granted) {
+                                    speechController.startListening("sr-RS", currentTarget)
+                                } else {
+                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            }
+                        },
+                        shape = CircleShape,
+                        containerColor = if (speechUiState == SpeechUiState.LISTENING) ErrorCoral else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .size(64.dp)
+                            .testTag("mic_record_button")
+                    ) {
+                        Icon(
+                            imageVector = if (speechUiState == SpeechUiState.LISTENING) Icons.Default.Stop else Icons.Default.Mic,
+                            contentDescription = "Запись речи",
+                            tint = Color.White,
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+
+                    Text(
+                        text = speechStatusMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (speechUiState == SpeechUiState.PERMISSION_REQUIRED || speechUiState == SpeechUiState.UNAVAILABLE) {
+                            ErrorCoral
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        textAlign = TextAlign.Center
+                    )
+
+                    OutlinedTextField(
+                        value = speechTranscript,
+                        onValueChange = {
+                            speechTranscript = it
+                            if (validationResult != null) {
+                                autoAdvanceJob?.cancel()
+                                validationResult = null
+                                feedbackMessage = ""
+                            }
+                        },
+                        placeholder = { Text("Распознанная или введённая речь...") },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("speech_transcript_input")
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                    ) {
+                        if (speechUiState == SpeechUiState.PERMISSION_REQUIRED || speechUiState == SpeechUiState.UNAVAILABLE) {
+                            OutlinedButton(
+                                onClick = {
+                                    val intent = Intent(
+                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        Uri.fromParts("package", context.packageName, null)
+                                    )
+                                    runCatching { context.startActivity(intent) }
+                                },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Text("Открыть настройки")
+                            }
+                        }
+
+                        TextButton(
+                            onClick = { viewModel.setInputDifficultyMode(InputDifficultyMode.TILES) },
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("fallback_to_tiles_button")
+                        ) {
+                            Text("Режим плиток")
+                        }
+                    }
+                }
+            } else if (isKeyboardMode) {
                 OutlinedTextField(
                     value = typedAnswer,
                     onValueChange = {
@@ -636,7 +797,7 @@ fun SentencePracticeScreen(
 
             Spacer(modifier = Modifier.weight(1f))
 
-            if (!isKeyboardMode) {
+            if (!isKeyboardMode && !isSpeechMode) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -687,7 +848,7 @@ fun SentencePracticeScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (!isKeyboardMode) {
+                if (!isKeyboardMode && !isSpeechMode) {
                     OutlinedButton(
                         onClick = {
                             if (placedTokens.isNotEmpty() && validationResult == null) {
@@ -725,7 +886,11 @@ fun SentencePracticeScreen(
                         Text("Дальше", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     }
                 } else {
-                    val hasInput = if (isKeyboardMode) typedAnswer.isNotBlank() else placedTokens.isNotEmpty()
+                    val hasInput = when {
+                        isSpeechMode -> speechTranscript.isNotBlank()
+                        isKeyboardMode -> typedAnswer.isNotBlank()
+                        else -> placedTokens.isNotEmpty()
+                    }
                     Button(
                         onClick = { evaluateCurrentAttempt() },
                         enabled = hasInput && validationResult == null,
