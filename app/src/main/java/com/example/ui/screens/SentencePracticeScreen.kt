@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,14 +24,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -38,12 +41,15 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,16 +62,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.generator.LessonParadigmGenerator
 import com.example.data.model.LessonEntity
 import com.example.data.model.SentenceEntity
+import com.example.data.settings.InputDifficultyMode
 import com.example.ui.theme.ErrorCoral
 import com.example.ui.theme.SuccessEmerald
 import com.example.ui.viewmodel.LanguageLearnerViewModel
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -82,6 +92,8 @@ fun SentencePracticeScreen(
     val rawSentences by viewModel.activeSentences.collectAsStateWithLifecycle()
     val weakCoords by viewModel.weakFilterCoords.collectAsStateWithLifecycle()
     val activeLessonState by viewModel.activeLesson.collectAsStateWithLifecycle()
+    val grammarGuide by viewModel.activeGrammar.collectAsStateWithLifecycle()
+    val settings by viewModel.trainerSettings.collectAsStateWithLifecycle()
 
     val currentLessonData = activeLessonState ?: lesson
 
@@ -90,32 +102,42 @@ fun SentencePracticeScreen(
     val strListType = remember { Types.newParameterizedType(List::class.java, String::class.java) }
     val strListAdapter = remember { moshi.adapter<List<String>>(strListType) }
 
-    val sentenceQueue = remember { mutableStateListOf<SentenceEntity>() }
-    var currentIndex by remember { mutableIntStateOf(0) }
+    val promptPool = remember { mutableStateListOf<SentenceEntity>() }
+    var currentSentence by remember { mutableStateOf<SentenceEntity?>(null) }
+    var lastSourceSentence by remember { mutableStateOf<String?>(null) }
+    var promptEpoch by remember { mutableIntStateOf(0) }
+    val biasedCoords = remember { mutableStateListOf<String>() }
+    var autoAdvanceJob by remember { mutableStateOf<Job?>(null) }
+
     var correctCount by remember { mutableIntStateOf(0) }
     var wrongCount by remember { mutableIntStateOf(0) }
     var showHelpDialog by remember { mutableStateOf(false) }
 
-    // Selected tokens in assembly bay (strictly lowercase)
+    // Selected tokens in assembly bay & available pool tokens (strictly lowercase)
     val placedTokens = remember { mutableStateListOf<String>() }
-    // Available tokens pool (strictly lowercase tokens + distractors)
     val poolTokens = remember { mutableStateListOf<String>() }
+    var typedAnswer by remember { mutableStateOf("") }
 
     var validationResult by remember { mutableStateOf<Boolean?>(null) }
     var feedbackMessage by remember { mutableStateOf("") }
-    var isFinished by remember { mutableStateOf(false) }
-    var attemptStartMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    var attemptStartMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var tileReturns by remember { mutableIntStateOf(0) }
     var grammarOpenedMidAttempt by remember { mutableStateOf(false) }
-    val attemptedIdsInSession = remember { mutableSetOf<String>() }
 
-    // Helper to clean tokens: lowercase and remove all Unicode punctuation
-    fun cleanToken(raw: String): String =
-        raw.trim().lowercase().replace(Regex("[\\p{P}\\p{S}]"), "")
+    fun cleanToken(raw: String): String = LessonParadigmGenerator.cleanToken(raw)
+
+    fun expectedTokensFor(sentence: SentenceEntity): List<String> {
+        val target = sentence.targetSentenceLatin.ifBlank { sentence.targetSentence }
+        return target.split(" ").map { cleanToken(it) }.filter { it.isNotBlank() }
+    }
 
     fun setupCurrentSentence(sentence: SentenceEntity) {
+        autoAdvanceJob?.cancel()
+        autoAdvanceJob = null
+        currentSentence = sentence
         placedTokens.clear()
         poolTokens.clear()
+        typedAnswer = ""
         validationResult = null
         feedbackMessage = ""
         attemptStartMs = System.currentTimeMillis()
@@ -134,32 +156,130 @@ fun SentencePracticeScreen(
             emptyList()
         }
 
-        // Convert all tokens to inner-case (lowercase) without punctuation
         val correctTokens = correctTokensRaw.map { cleanToken(it) }.filter { it.isNotBlank() }
         val distractors = distractorsRaw.map { cleanToken(it) }.filter { it.isNotBlank() }
-
         poolTokens.addAll((correctTokens + distractors).shuffled())
     }
 
-    LaunchedEffect(rawSentences, weakCoords) {
-        if (rawSentences.isNotEmpty() && sentenceQueue.isEmpty()) {
-            val filtered = if (weakCoords.isNotEmpty()) {
-                rawSentences.filter { it.matrixCoordinateKey() in weakCoords }.take(8)
-                    .ifEmpty { rawSentences }
-            } else {
-                rawSentences
-            }
-            sentenceQueue.clear()
-            sentenceQueue.addAll(filtered.shuffled())
-            currentIndex = 0
-            correctCount = 0
-            wrongCount = 0
-            isFinished = false
-            setupCurrentSentence(sentenceQueue[0])
+    fun advanceToNextPrompt() {
+        autoAdvanceJob?.cancel()
+        autoAdvanceJob = null
+        lastSourceSentence = currentSentence?.sourceSentence ?: lastSourceSentence
+        val next = LessonParadigmGenerator.nextPrompt(
+            pool = promptPool,
+            lastSourceSentence = lastSourceSentence,
+            biasedCoords = biasedCoords
+        )
+        if (next != null) {
+            promptEpoch++
+            setupCurrentSentence(next)
         }
     }
 
-    val currentSentence = sentenceQueue.getOrNull(currentIndex)
+    LaunchedEffect(rawSentences, currentLessonData.id, currentLessonData.paradigmJson, weakCoords) {
+        val merged = LessonParadigmGenerator.generateDistinctSentences(
+            lesson = currentLessonData,
+            storedSentences = rawSentences,
+            allowedCoords = weakCoords
+        )
+        val mergedIds = merged.map { it.id }.toSet()
+        promptPool.clear()
+        promptPool.addAll(merged)
+
+        val current = currentSentence
+        val currentStillValid = current != null && current.id in mergedIds
+        if (!currentStillValid) {
+            if (promptPool.isNotEmpty()) {
+                val first = LessonParadigmGenerator.nextPrompt(
+                    pool = promptPool,
+                    lastSourceSentence = null,
+                    biasedCoords = biasedCoords
+                )
+                if (first != null) {
+                    setupCurrentSentence(first)
+                }
+            } else {
+                currentSentence = null
+            }
+        }
+    }
+
+    fun evaluateCurrentAttempt() {
+        val active = currentSentence ?: return
+        if (validationResult != null) return
+
+        val currentTarget = active.targetSentenceLatin.ifBlank { active.targetSentence }
+        val expectedTokens = expectedTokensFor(active)
+        val userTokens = if (settings.inputDifficultyMode == InputDifficultyMode.KEYBOARD) {
+            typedAnswer.trim().split(Regex("\\s+")).map { cleanToken(it) }.filter { it.isNotBlank() }
+        } else {
+            placedTokens.map { cleanToken(it) }.filter { it.isNotBlank() }
+        }
+
+        val isCorrect = userTokens == expectedTokens
+        val latencyMs = (System.currentTimeMillis() - attemptStartMs).coerceAtLeast(0L)
+        viewModel.recordImplicitSentenceAttempt(
+            sentence = active,
+            isCorrect = isCorrect,
+            latencyMs = latencyMs,
+            tileReturns = tileReturns,
+            grammarOpenedMidAttempt = grammarOpenedMidAttempt,
+            isFirstAttemptInSession = true
+        )
+
+        if (settings.speakFullSentenceEnabled) {
+            viewModel.playAudio(currentTarget, active.audioUri, isTargetLanguage = true)
+        }
+
+        if (isCorrect) {
+            validationResult = true
+            correctCount++
+            feedbackMessage = if (grammarOpenedMidAttempt) {
+                "Верно (с подсказкой — 0 баллов)"
+            } else {
+                "Правильно!"
+            }
+            biasedCoords.remove(active.matrixCoordinateKey())
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator?.vibrate(VibrationEffect.createOneShot(50, VibrationEffect.DEFAULT_AMPLITUDE))
+            }
+
+            if (settings.autoAdvanceEnabled) {
+                autoAdvanceJob?.cancel()
+                autoAdvanceJob = scope.launch {
+                    delay(1200)
+                    advanceToNextPrompt()
+                }
+            }
+        } else {
+            validationResult = false
+            wrongCount++
+            feedbackMessage = "Правильный ответ: $currentTarget"
+            val coord = active.matrixCoordinateKey()
+            if (coord !in biasedCoords) {
+                biasedCoords.add(0, coord)
+                if (biasedCoords.size > 3) biasedCoords.removeAt(biasedCoords.lastIndex)
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator?.vibrate(VibrationEffect.createOneShot(120, VibrationEffect.DEFAULT_AMPLITUDE))
+            }
+
+            if (settings.autoAdvanceEnabled) {
+                autoAdvanceJob?.cancel()
+                autoAdvanceJob = scope.launch {
+                    delay(2000)
+                    while (showHelpDialog) {
+                        delay(100)
+                    }
+                    advanceToNextPrompt()
+                }
+            }
+        }
+    }
+
+    val activeSentence = currentSentence
 
     Column(
         modifier = Modifier
@@ -168,7 +288,7 @@ fun SentencePracticeScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // Top Bar: Back | Lesson X | Dynamic Grade (from 100 answers) | Correct | Wrong | Help
+        // Top Bar: Back | Lesson X | Grade | Correct | Wrong | ? Quick Hint
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -179,7 +299,9 @@ fun SentencePracticeScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     onClick = onBack,
-                    modifier = Modifier.testTag("back_from_sentence_practice")
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("back_from_sentence_practice")
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -198,7 +320,6 @@ fun SentencePracticeScreen(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                // Dynamic grade badge calculated from (correct / 100) * 5.0
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Default.Star,
@@ -217,7 +338,6 @@ fun SentencePracticeScreen(
 
                 Spacer(modifier = Modifier.width(10.dp))
 
-                // Correct check badge
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Default.Check,
@@ -235,7 +355,6 @@ fun SentencePracticeScreen(
 
                 Spacer(modifier = Modifier.width(10.dp))
 
-                // Wrong cross badge
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Default.Close,
@@ -253,13 +372,16 @@ fun SentencePracticeScreen(
 
                 Spacer(modifier = Modifier.width(6.dp))
 
-                // Help question icon
                 IconButton(
                     onClick = {
-                        grammarOpenedMidAttempt = true
+                        if (validationResult == null) {
+                            grammarOpenedMidAttempt = true
+                        }
                         showHelpDialog = true
                     },
-                    modifier = Modifier.testTag("sentence_hint_button")
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("sentence_hint_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.HelpOutline,
@@ -270,8 +392,8 @@ fun SentencePracticeScreen(
             }
         }
 
-        if (isFinished || currentSentence == null) {
-            // Summary Screen
+        if (activeSentence == null) {
+            // Empty Lesson Summary Screen (0 stored sentences & blank paradigmJson)
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -322,7 +444,38 @@ fun SentencePracticeScreen(
                 }
             }
         } else {
-            // Active Sentence Construction
+            // Non-blocking celebration banner once rolling score crosses 4.5 / 5.0
+            if (currentLessonData.masteryScore >= 4.5f) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .testTag("lesson_unlocked_banner"),
+                    colors = CardDefaults.cardColors(
+                        containerColor = SuccessEmerald.copy(alpha = 0.14f)
+                    ),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Поздравляем! Следующий урок разблокирован!",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = SuccessEmerald,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = onBack) {
+                            Text("К урокам")
+                        }
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(8.dp))
 
             // Source sentence prompt
@@ -332,7 +485,7 @@ fun SentencePracticeScreen(
                     .padding(horizontal = 20.dp)
             ) {
                 Text(
-                    text = currentSentence.sourceSentence,
+                    text = activeSentence.sourceSentence,
                     style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.testTag("source_sentence_text")
@@ -353,9 +506,10 @@ fun SentencePracticeScreen(
 
                     IconButton(
                         onClick = {
-                            val text = currentSentence.targetSentenceLatin.ifBlank { currentSentence.targetSentence }
-                            viewModel.playAudio(text, currentSentence.audioUri, isTargetLanguage = true)
-                        }
+                            val text = activeSentence.targetSentenceLatin.ifBlank { activeSentence.targetSentence }
+                            viewModel.playAudio(text, activeSentence.audioUri, isTargetLanguage = true)
+                        },
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.VolumeUp,
@@ -366,63 +520,95 @@ fun SentencePracticeScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // Assembly Bay: where user taps tiles into
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                    .border(
-                        1.5.dp,
-                        when (validationResult) {
-                            true -> SuccessEmerald
-                            false -> ErrorCoral
-                            else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
-                        },
-                        RoundedCornerShape(14.dp)
-                    )
-                    .padding(14.dp)
-                    .testTag("assembly_bay")
-            ) {
-                if (placedTokens.isEmpty()) {
-                    Text(
-                        text = "Нажимайте на слова ниже для составления фразы...",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                    )
-                } else {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val expectedForHighlight = remember(currentSentence) {
-                            val t = currentSentence.targetSentenceLatin.ifBlank { currentSentence.targetSentence }
-                            t.split(" ").map { cleanToken(it) }.filter { it.isNotBlank() }
+            val isKeyboardMode = settings.inputDifficultyMode == InputDifficultyMode.KEYBOARD
+
+            if (isKeyboardMode) {
+                OutlinedTextField(
+                    value = typedAnswer,
+                    onValueChange = {
+                        typedAnswer = it
+                        if (validationResult != null) {
+                            autoAdvanceJob?.cancel()
+                            validationResult = null
+                            feedbackMessage = ""
                         }
-                        placedTokens.forEachIndexed { index, token ->
-                            val isMisplaced = validationResult == false && token != expectedForHighlight.getOrNull(index)
-                            WordChip(
-                                text = token, // strictly lowercase
-                                isPlaced = true,
-                                isMisplaced = isMisplaced,
-                                onClick = {
-                                    placedTokens.removeAt(index)
-                                    poolTokens.add(token)
-                                    tileReturns++
-                                    validationResult = null
-                                    feedbackMessage = ""
-                                },
-                                testTag = "placed_chip_$token"
-                            )
+                    },
+                    placeholder = { Text("Введите перевод по-сербски (латиница)...") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (typedAnswer.isNotBlank() && validationResult == null) {
+                                evaluateCurrentAttempt()
+                            }
+                        }
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .testTag("keyboard_answer_input")
+                )
+            } else {
+                // Assembly Bay
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                        .border(
+                            1.5.dp,
+                            when (validationResult) {
+                                true -> SuccessEmerald
+                                false -> ErrorCoral
+                                else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+                            },
+                            RoundedCornerShape(14.dp)
+                        )
+                        .padding(14.dp)
+                        .testTag("assembly_bay")
+                ) {
+                    if (placedTokens.isEmpty()) {
+                        Text(
+                            text = "Нажимайте на слова ниже для составления фразы...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                        )
+                    } else {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val expectedForHighlight = remember(activeSentence, promptEpoch) {
+                                expectedTokensFor(activeSentence)
+                            }
+                            placedTokens.forEachIndexed { index, token ->
+                                val isMisplaced = validationResult == false && token != expectedForHighlight.getOrNull(index)
+                                WordChip(
+                                    text = token,
+                                    isPlaced = true,
+                                    isMisplaced = isMisplaced,
+                                    onClick = {
+                                        if (validationResult != true) {
+                                            autoAdvanceJob?.cancel()
+                                            placedTokens.removeAt(index)
+                                            poolTokens.add(token)
+                                            tileReturns++
+                                            validationResult = null
+                                            feedbackMessage = ""
+                                        }
+                                    },
+                                    testTag = "placed_chip_$token"
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            // Feedback Message on check
+            // Feedback Message
             AnimatedVisibility(visible = feedbackMessage.isNotBlank()) {
                 Row(
                     modifier = Modifier
@@ -450,139 +636,139 @@ fun SentencePracticeScreen(
 
             Spacer(modifier = Modifier.weight(1f))
 
-            // Tile Pool (Word Bank) - all tokens strictly lower-case (inner case)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+            if (!isKeyboardMode) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("tile_pool")
+                        .padding(horizontal = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    poolTokens.forEachIndexed { index, token ->
-                        WordChip(
-                            text = token, // strictly lowercase
-                            isPlaced = false,
-                            onClick = {
-                                poolTokens.removeAt(index)
-                                placedTokens.add(token)
-                                validationResult = null
-                                feedbackMessage = ""
-                            },
-                            testTag = "pool_chip_$token"
-                        )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("tile_pool")
+                    ) {
+                        poolTokens.forEachIndexed { index, token ->
+                            WordChip(
+                                text = token,
+                                isPlaced = false,
+                                onClick = {
+                                    if (validationResult != true) {
+                                        autoAdvanceJob?.cancel()
+                                        validationResult = null
+                                        feedbackMessage = ""
+                                        poolTokens.removeAt(index)
+                                        placedTokens.add(token)
+                                        if (settings.speakSelectedWordsEnabled) {
+                                            viewModel.playAudio(token, isTargetLanguage = true)
+                                        }
+                                        val expected = expectedTokensFor(activeSentence)
+                                        if (settings.autoCheckEnabled && expected.isNotEmpty() && placedTokens.size >= expected.size) {
+                                            evaluateCurrentAttempt()
+                                        }
+                                    }
+                                },
+                                testTag = "pool_chip_$token"
+                            )
+                        }
                     }
                 }
             }
 
             Spacer(modifier = Modifier.weight(1f))
 
-            // Check Answer Button
-            Box(
+            // Action Row ("Ой, ошибся" + Primary Check / Next button)
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Button(
-                    onClick = {
-                        if (validationResult != null) return@Button
-                        val currentTarget = currentSentence.targetSentenceLatin.ifBlank { currentSentence.targetSentence }
-                        val expectedTokens = currentTarget.split(" ").map { cleanToken(it) }.filter { it.isNotBlank() }
-                        val userTokens = placedTokens.map { cleanToken(it) }.filter { it.isNotBlank() }
-
-                        val isCorrect = userTokens == expectedTokens
-                        val latencyMs = (System.currentTimeMillis() - attemptStartMs).coerceAtLeast(0L)
-                        val isFirstAttempt = attemptedIdsInSession.add(currentSentence.id)
-                        viewModel.recordImplicitSentenceAttempt(
-                            sentence = currentSentence,
-                            isCorrect = isCorrect,
-                            latencyMs = latencyMs,
-                            tileReturns = tileReturns,
-                            grammarOpenedMidAttempt = grammarOpenedMidAttempt,
-                            isFirstAttemptInSession = isFirstAttempt
+                if (!isKeyboardMode) {
+                    OutlinedButton(
+                        onClick = {
+                            if (placedTokens.isNotEmpty() && validationResult == null) {
+                                val popped = placedTokens.removeAt(placedTokens.lastIndex)
+                                poolTokens.add(popped)
+                                tileReturns++
+                            }
+                        },
+                        enabled = placedTokens.isNotEmpty() && validationResult == null,
+                        modifier = Modifier
+                            .height(50.dp)
+                            .testTag("undo_last_word_button"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Undo,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
                         )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Ой, ошибся", fontWeight = FontWeight.SemiBold)
+                    }
+                }
 
-                        if (isCorrect) {
-                            validationResult = true
-                            correctCount++
-                            feedbackMessage = "Правильно!"
-
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                vibrator?.vibrate(VibrationEffect.createOneShot(50, VibrationEffect.DEFAULT_AMPLITUDE))
-                            }
-                            viewModel.playAudio(currentTarget, currentSentence.audioUri, isTargetLanguage = true)
-
-                            scope.launch {
-                                delay(1200)
-                                if (currentIndex + 1 < sentenceQueue.size) {
-                                    currentIndex++
-                                    setupCurrentSentence(sentenceQueue[currentIndex])
-                                } else {
-                                    isFinished = true
-                                }
-                            }
-                        } else {
-                            validationResult = false
-                            wrongCount++
-                            feedbackMessage = "Правильный ответ: $currentTarget"
-
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                vibrator?.vibrate(VibrationEffect.createOneShot(120, VibrationEffect.DEFAULT_AMPLITUDE))
-                            }
-                            // Re-insert into queue for review
-                            sentenceQueue.add(currentSentence)
-                        }
-                    },
-                    enabled = placedTokens.isNotEmpty() && validationResult == null,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("check_answer_button"),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (validationResult == true) SuccessEmerald else MaterialTheme.colorScheme.primary
-                    ),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text(
-                        text = if (validationResult == true) "Верно!" else "Проверить ответ",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp
-                    )
+                if (validationResult != null && !settings.autoAdvanceEnabled) {
+                    Button(
+                        onClick = { advanceToNextPrompt() },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
+                            .testTag("next_sentence_button"),
+                        colors = ButtonDefaults.buttonColors(containerColor = SuccessEmerald),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Дальше", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    }
+                } else {
+                    val hasInput = if (isKeyboardMode) typedAnswer.isNotBlank() else placedTokens.isNotEmpty()
+                    Button(
+                        onClick = { evaluateCurrentAttempt() },
+                        enabled = hasInput && validationResult == null,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
+                            .testTag("check_answer_button"),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (validationResult == true) SuccessEmerald else MaterialTheme.colorScheme.primary
+                        ),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(
+                            text = if (validationResult == true) "Верно!" else "Проверить ответ",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp
+                        )
+                    }
                 }
             }
 
-            // Segmented bottom progress bar
+            // Segmented bottom progress strip (tracks rolling-100 progress toward 4.5 / 5.0)
             SegmentedProgressBar(
-                total = sentenceQueue.size,
-                current = currentIndex,
+                total = 100,
+                current = currentLessonData.correctAnswersInLast100,
                 correctCount = correctCount,
                 wrongCount = wrongCount
             )
         }
     }
 
-    // Help Dialog
-    if (showHelpDialog && currentSentence != null) {
-        AlertDialog(
-            onDismissRequest = { showHelpDialog = false },
-            title = { Text("Подсказка по грамматике") },
-            text = {
-                Text(
-                    text = currentSentence.grammarHint.ifBlank {
-                        "Обратите внимание на порядок слов и позицию кратких форм вспомогательных глаголов."
-                    }
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { showHelpDialog = false }) {
-                    Text("Понятно")
-                }
-            }
+    if (showHelpDialog && activeSentence != null) {
+        val activeHint = activeSentence.grammarHint.ifBlank {
+            "Обратите внимание на порядок слов и позицию кратких форм вспомогательных глаголов."
+        }
+        GrammarQuickHintSheet(
+            grammarGuide = grammarGuide,
+            highlightTense = activeSentence.matrixTense,
+            highlightForm = activeSentence.matrixForm,
+            activeHint = activeHint,
+            matrixStats = viewModel.parseMatrixStats(currentLessonData.matrixStatsJson),
+            onPlayAudio = { text -> viewModel.playAudio(text, isTargetLanguage = true) },
+            onDismiss = { showHelpDialog = false }
         )
     }
 }
@@ -597,6 +783,7 @@ private fun WordChip(
 ) {
     Card(
         modifier = Modifier
+            .defaultMinSize(minHeight = 48.dp)
             .clip(RoundedCornerShape(10.dp))
             .then(
                 if (isMisplaced) Modifier.border(2.dp, ErrorCoral, RoundedCornerShape(10.dp))
@@ -614,7 +801,9 @@ private fun WordChip(
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Box(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier
+                .defaultMinSize(minHeight = 48.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -641,7 +830,7 @@ private fun SegmentedProgressBar(
             .padding(horizontal = 12.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        val completedRatio = if (total > 0) current.toFloat() / total.toFloat() else 0f
+        val completedRatio = if (total > 0) (current.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
         val filledBars = (completedRatio * barCount).toInt()
 
         for (i in 0 until barCount) {

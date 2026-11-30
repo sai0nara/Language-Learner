@@ -93,6 +93,7 @@ android {
       isIncludeAndroidResources = true
       all {
         it.maxHeapSize = "2048m"
+        it.forkEvery = 1L
         it.jvmArgs("--enable-native-access=ALL-UNNAMED")
       }
     }

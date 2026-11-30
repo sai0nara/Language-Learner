@@ -6,12 +6,14 @@ import android.os.Vibrator
 import android.speech.tts.TextToSpeech
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.AppDatabase
 import com.example.data.model.LessonAnswerEntity
 import com.example.data.model.LessonEntity
 import com.example.data.model.SentenceEntity
 import com.example.data.repository.CurriculumRepository
+import com.example.data.settings.InputDifficultyMode
 import com.example.ui.screens.SentencePracticeScreen
 import com.example.ui.theme.LanguageLearnerTheme
 import com.example.ui.viewmodel.LanguageLearnerViewModel
@@ -52,6 +54,7 @@ class SentencePracticeTest {
     @Before
     fun setUp() {
         app = ApplicationProvider.getApplicationContext()
+        app.getSharedPreferences("polyglot_trainer_settings", Context.MODE_PRIVATE).edit().clear().commit()
         db = AppDatabase.getInstance(app as Context)
         runBlocking(Dispatchers.IO) {
             db.clearAllTables()
@@ -68,6 +71,7 @@ class SentencePracticeTest {
 
     @After
     fun tearDown() {
+        viewModel.clearForTesting()
         runBlocking(Dispatchers.IO) {
             db.clearAllTables()
         }
@@ -432,7 +436,7 @@ class SentencePracticeTest {
             .assertDrillingControlsAbsent()
     }
 
-    // TC-010 (P1): Single-sentence session completes directly to summary after one correct check
+    // TC-010 (P1): Single-sentence endless session records answer and continues loop without summary wall
     @Test
     fun tc010_singleSentenceSession_completesToSummaryAfterCorrectCheck() {
         // Arrange
@@ -445,19 +449,18 @@ class SentencePracticeTest {
         )
         val page = launchSentencePractice(lesson, listOf(sentence))
 
-        // Act
+        // Act - autoCheckEnabled defaults true, so placing the 2nd token evaluates immediately
         page.tapPoolChip("ja")
             .tapPoolChip("sam")
-            .tapCheckAnswer()
 
         // Assert - immediate feedback
         page.assertFeedbackDisplayed("Правильно!")
 
-        // Act - advance past delay(1200)
+        // Act - advance past delay(1200) -> continues loop rather than showing summary wall
         page.advanceAutoAdvanceDelay(1300L)
 
-        // Assert - summary & DB
-        page.assertSummaryDisplayed()
+        // Assert - endless loop continues on active prompt & DB updated
+        page.assertSourceSentenceDisplayed("Я студент")
         composeRule.waitUntil(timeoutMillis = 5_000) {
             org.robolectric.shadows.ShadowLooper.idleMainLooper()
             runBlocking(Dispatchers.IO) { db.lessonDao().getLessonById(lesson.id)?.correctAnswersInLast100 == 1 }
@@ -519,7 +522,8 @@ class SentencePracticeTest {
         val activeTarget = if (firstIsS1) s1.targetSentenceLatin else s2.targetSentenceLatin
         val nextSource = if (firstIsS1) s2.sourceSentence else s1.sourceSentence
 
-        // Act
+        // Act (manual check button verification with autoCheck disabled)
+        viewModel.setAutoCheckEnabled(false)
         activeTokens.forEach { page.tapPoolChip(it) }
         page.tapCheckAnswer()
 
@@ -542,10 +546,12 @@ class SentencePracticeTest {
         page.assertSourceSentenceDisplayed(nextSource)
     }
 
-    // TC-013 (P0): Incorrect Latin answer check reveals target, records false, vibrates 120 ms, and re-queues sentence (DT Col 3)
+    // TC-013 (P0): Incorrect Latin answer reveals target, speaks sentence, records false, vibrates 120 ms, and holds until Next when autoAdvance=false
     @Test
     fun tc013_incorrectCyrillicAnswer_revealsTargetRecordsFalseVibratesAndRequeues() {
         // Arrange
+        viewModel.setAutoAdvanceEnabled(false)
+        viewModel.setAutoCheckEnabled(false)
         val lesson = buildLesson()
         val s1 = buildSentence(
             id = "qa_sp_s1",
@@ -562,9 +568,9 @@ class SentencePracticeTest {
         page.tapPoolChip("nisam")
             .tapCheckAnswer()
 
-        // Assert - wrong feedback, 120ms vibration, no TTS, DB false
+        // Assert - wrong feedback, 120ms vibration, speaks correct answer, DB false
         page.assertFeedbackDisplayed("Правильный ответ: Ja sam student")
-        assertNull(ttsShadow.lastSpokenText)
+        assertEquals("Ja sam student", ttsShadow.lastSpokenText)
         val vibratorShadow = Shadows.shadowOf(app.getSystemService(Vibrator::class.java))
         assertEquals(120L, vibratorShadow.milliseconds)
 
@@ -575,15 +581,11 @@ class SentencePracticeTest {
         val dbLesson = runBlocking(Dispatchers.IO) { db.lessonDao().getLessonById(lesson.id)!! }
         assertEquals(0, dbLesson.correctAnswersInLast100)
 
-        // Act - fix and complete first pass; re-queued s1 should appear again
-        page.tapPlacedChip("nisam")
-            .tapPoolChip("ja")
-            .tapPoolChip("sam")
-            .tapPoolChip("student")
-            .tapCheckAnswer()
-            .advanceAutoAdvanceDelay(1300L)
+        // Act - advance via Дальше -> next prompt ready
+        page.assertNextButtonDisplayed()
+            .tapNextSentence()
 
-        // Assert - sentence was appended to sentenceQueue, so we are still in drilling state on s1
+        // Assert - endless loop continues on prompt
         page.assertSourceSentenceDisplayed("Я студент")
     }
 
@@ -591,6 +593,7 @@ class SentencePracticeTest {
     @Test
     fun tc014_correctLatinAnswer_validatesAgainstTargetSentenceLatin() {
         // Arrange
+        viewModel.setAutoCheckEnabled(false)
         val lesson = buildLesson()
         val sentence = buildSentence(
             sourceSentence = "Я студент",
@@ -649,6 +652,8 @@ class SentencePracticeTest {
     @Test
     fun tc016_tappingChips_movesTokensBetweenPoolAndAssemblyBay() {
         // Arrange
+        viewModel.setAutoCheckEnabled(false)
+        viewModel.setSpeakSelectedWordsEnabled(false)
         val lesson = buildLesson()
         val sentence = buildSentence(
             targetSentence = "Ја сам",
@@ -684,6 +689,8 @@ class SentencePracticeTest {
     @Test
     fun tc017_modifyingTokensAfterWrongValidation_clearsErrorFeedback() {
         // Arrange
+        viewModel.setAutoCheckEnabled(false)
+        viewModel.setAutoAdvanceEnabled(false)
         val lesson = buildLesson()
         val sentence = buildSentence(
             targetSentence = "Ја сам",
@@ -707,8 +714,12 @@ class SentencePracticeTest {
         page.tapPlacedChip("ti")
             .tapPlacedChip("ja")
 
-        // Assert - button disabled
+        // Assert - button disabled & async DB write drained before tearDown
         page.assertCheckButtonDisabled()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            runBlocking(Dispatchers.IO) { db.lessonDao().getLessonById(lesson.id)?.totalAnswersInLast100 == 1 }
+        }
     }
 
     // TC-018 (P2): Help dialog opens with grammarHint and dismisses via "Понятно" or onDismissRequest
@@ -952,5 +963,234 @@ class SentencePracticeTest {
         // Assert
         page.assertPlacedChipCount("и", 1)
             .assertPoolChipCount("и", 1)
+    }
+
+    // TC-029 (P0): Endless loop continuously generates 25+ distinct prompts without hitting a summary wall
+    @Test
+    fun tc029_endlessLoop_continuesPast25PromptsWithNoConsecutiveDuplicate() {
+        val lesson1 = runBlocking(Dispatchers.IO) { db.lessonDao().getLessonById("lesson_1")!! }
+        val page = launchSentencePractice(lesson1, emptyList(), insertLesson = false)
+        val moshi = com.squareup.moshi.Moshi.Builder().build()
+        val listAdapter = moshi.adapter<List<String>>(
+            com.squareup.moshi.Types.newParameterizedType(List::class.java, String::class.java)
+        )
+        val pool = com.example.data.generator.LessonParadigmGenerator.generateDistinctSentences(
+            lesson = lesson1,
+            storedSentences = runBlocking(Dispatchers.IO) { db.sentenceDao().getSentencesForLessonSync("lesson_1") }
+        ).associateBy { it.sourceSentence }
+
+        var previousSource: String? = null
+        repeat(25) { step ->
+            val currentSource = composeRule.onNodeWithTag("source_sentence_text")
+                .fetchSemanticsNode()
+                .config[androidx.compose.ui.semantics.SemanticsProperties.Text]
+                .joinToString("") { it.text }
+            assertTrue("Prompt #${step + 1} repeated $currentSource", currentSource != previousSource)
+            previousSource = currentSource
+
+            val sentence = pool[currentSource]!!
+            val tokens = listAdapter.fromJson(sentence.tokensJson)!!
+            tokens.forEach { tok ->
+                page.tapPoolChip(com.example.data.generator.LessonParadigmGenerator.cleanToken(tok))
+            }
+            page.advanceAutoAdvanceDelay(1250L)
+        }
+
+        // Prompt #26 is active (never terminated in a forced summary screen)
+        val twentySixth = composeRule.onNodeWithTag("source_sentence_text")
+            .fetchSemanticsNode()
+            .config[androidx.compose.ui.semantics.SemanticsProperties.Text]
+            .joinToString("") { it.text }
+        assertTrue(twentySixth.isNotBlank())
+        assertTrue(twentySixth != previousSource)
+    }
+
+    // TC-030 (P0): "Ой, ошибся" (undo_last_word_button) pops last placed token back to pool
+    @Test
+    fun tc030_undoLastWordButton_popsLastPlacedTokenBackToPool() {
+        viewModel.setAutoCheckEnabled(false)
+        val lesson = buildLesson()
+        val sentence = buildSentence(
+            targetSentenceLatin = "Ja ne radim",
+            tokensJson = """["ja","ne","radim"]""",
+            distractorTokensJson = """["sam"]"""
+        )
+        val page = launchSentencePractice(lesson, listOf(sentence))
+
+        page.assertUndoDisabled()
+            .tapPoolChip("ja")
+            .tapPoolChip("ne")
+            .tapPoolChip("radim")
+            .assertUndoEnabled()
+            .tapUndoLastWord()
+            .assertPlacedChipCount("radim", 0)
+            .assertPoolChipCount("radim", 1)
+            .assertPlacedChipCount("ja", 1)
+            .assertPlacedChipCount("ne", 1)
+    }
+
+    // TC-031 (P0): autoCheckEnabled true evaluates on last token automatically; false waits for button
+    @Test
+    fun tc031_autoCheckEnabledTrue_evaluatesOnFinalChipWithoutCheckButton() {
+        viewModel.setAutoCheckEnabled(true)
+        viewModel.setAutoAdvanceEnabled(false)
+        val lesson = buildLesson()
+        val sentence = buildSentence(
+            targetSentenceLatin = "Ja radim",
+            tokensJson = """["ja","radim"]""",
+            distractorTokensJson = """["ti"]"""
+        )
+        val page = launchSentencePractice(lesson, listOf(sentence))
+
+        page.tapPoolChip("ja")
+            .assertFeedbackAbsent("Правильно!")
+            .tapPoolChip("radim")
+            .assertFeedbackDisplayed("Правильно!")
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            runBlocking(Dispatchers.IO) { db.lessonDao().getLessonById(lesson.id)?.totalAnswersInLast100 == 1 }
+        }
+    }
+
+    // TC-032 (P0): autoAdvanceEnabled false holds evaluated state indefinitely until "Дальше" is tapped
+    @Test
+    fun tc032_autoAdvanceDisabled_holdsEvaluatedPromptUntilNextButtonTapped() {
+        viewModel.setAutoAdvanceEnabled(false)
+        val lesson = buildLesson()
+        val s1 = buildSentence(
+            id = "s_hold_1",
+            sourceSentence = "Я работаю",
+            targetSentenceLatin = "Ja radim",
+            tokensJson = """["ja","radim"]""",
+            distractorTokensJson = "[]"
+        )
+        val s2 = buildSentence(
+            id = "s_hold_2",
+            sourceSentence = "Ты читаешь",
+            targetSentenceLatin = "Ti čitaš",
+            tokensJson = """["ti","čitaš"]""",
+            distractorTokensJson = "[]"
+        )
+        val page = launchSentencePractice(lesson, listOf(s1, s2))
+        val firstIsS1 = runCatching {
+            page.assertSourceSentenceDisplayed("Я работаю")
+            true
+        }.getOrDefault(false)
+        val tokens = if (firstIsS1) listOf("ja", "radim") else listOf("ti", "čitaš")
+        val firstSource = if (firstIsS1) "Я работаю" else "Ты читаешь"
+        val nextSource = if (firstIsS1) "Ты читаешь" else "Я работаю"
+
+        tokens.forEach { page.tapPoolChip(it) }
+        page.assertFeedbackDisplayed("Правильно!")
+            .advanceAutoAdvanceDelay(5_000L)
+
+        // Still held on first prompt after 5 seconds
+        page.assertSourceSentenceDisplayed(firstSource)
+            .assertNextButtonDisplayed()
+            .tapNextSentence()
+            .assertSourceSentenceDisplayed(nextSource)
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            runBlocking(Dispatchers.IO) { db.lessonDao().getLessonById(lesson.id)?.totalAnswersInLast100 == 1 }
+        }
+    }
+
+    // TC-033 (P0): speakSelectedWordsEnabled and speakFullSentenceEnabled gate TTS playback
+    @Test
+    fun tc033_audioSettingsGatePerWordAndFullSentencePlayback() {
+        viewModel.setSpeakSelectedWordsEnabled(true)
+        viewModel.setSpeakFullSentenceEnabled(false)
+        viewModel.setAutoCheckEnabled(true)
+        val lesson = buildLesson()
+        val sentence = buildSentence(
+            targetSentenceLatin = "Ja radim",
+            tokensJson = """["ja","radim"]""",
+            distractorTokensJson = """["ti"]"""
+        )
+        val page = launchSentencePractice(lesson, listOf(sentence))
+        val ttsShadow = Shadows.shadowOf(ShadowTextToSpeech.getLastTextToSpeechInstance())
+
+        page.tapPoolChip("ja")
+        assertEquals("ja", ttsShadow.lastSpokenText)
+
+        page.tapPoolChip("radim")
+        // Full sentence audio suppressed (last spoken stays "radim", not "Ja radim")
+        assertEquals("radim", ttsShadow.lastSpokenText)
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            runBlocking(Dispatchers.IO) { db.lessonDao().getLessonById(lesson.id)?.totalAnswersInLast100 == 1 }
+        }
+    }
+
+    // TC-034 (P0): Tapping ? opens context-synced GrammarQuickHintSheet and forfeits rolling-100 credit
+    @Test
+    fun tc034_quickHintSheet_preSelectsCellAndForfeitsRollingCredit() {
+        val guideFromL1 = runBlocking(Dispatchers.IO) { db.grammarDao().getGrammarGuideForLesson("lesson_1").first()!! }
+        val lesson = buildLesson(id = "qa_hint_sync_lesson", orderIndex = 105)
+        val sentence = SentenceEntity(
+            id = "qa_hint_sync_1",
+            lessonId = lesson.id,
+            sourceSentence = "Я не работал вчера.",
+            targetSentence = "Ја нисам радио јуче.",
+            targetSentenceLatin = "Ja nisam radio juče.",
+            tokensJson = """["ja","nisam","radio","juče"]""",
+            distractorTokensJson = """["sam"]""",
+            grammarHint = "Перфекат в отрицании",
+            matrixTense = "PAST",
+            matrixForm = "NEGATIVE"
+        )
+        runBlocking(Dispatchers.IO) {
+            db.lessonDao().insertLesson(lesson)
+            db.grammarDao().insertGrammarGuide(
+                guideFromL1.copy(id = "guide_${lesson.id}", lessonId = lesson.id)
+            )
+        }
+        val page = launchSentencePractice(lesson, listOf(sentence), insertLesson = false)
+
+        page.tapHintButton()
+            .assertQuickHintSheetDisplayed()
+        composeRule.onNodeWithTag("selected_matrix_cell_card").assertExists()
+        composeRule.onNodeWithText("Negative (-) • Past").assertExists()
+        page.tapDismissHintDialog()
+
+        page.tapPoolChip("ja")
+            .tapPoolChip("nisam")
+            .tapPoolChip("radio")
+            .tapPoolChip("juče")
+
+        page.assertFeedbackDisplayed("Верно (с подсказкой — 0 баллов)")
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            runBlocking(Dispatchers.IO) { db.lessonDao().getLessonById(lesson.id)?.totalAnswersInLast100 == 1 }
+        }
+        val dbLesson = runBlocking(Dispatchers.IO) { db.lessonDao().getLessonById(lesson.id)!! }
+        assertEquals(0, dbLesson.correctAnswersInLast100)
+    }
+
+    // TC-035 (P0): KEYBOARD inputDifficultyMode replaces tile pool/undo with keyboard_answer_input
+    @Test
+    fun tc035_keyboardMode_validatesTypedInputIgnoringPunctuationAndCase() {
+        viewModel.setInputDifficultyMode(InputDifficultyMode.KEYBOARD)
+        val lesson = buildLesson()
+        val sentence = buildSentence(
+            targetSentenceLatin = "Ja radim danas.",
+            tokensJson = """["ja","radim","danas"]""",
+            distractorTokensJson = """["ne"]"""
+        )
+        val page = launchSentencePractice(lesson, listOf(sentence))
+
+        page.assertKeyboardInputDisplayed()
+            .assertTilePoolAbsent()
+            .enterKeyboardAnswer("ja radim danas")
+            .tapCheckAnswer()
+            .assertFeedbackDisplayed("Правильно!")
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            runBlocking(Dispatchers.IO) { db.lessonDao().getLessonById(lesson.id)?.correctAnswersInLast100 == 1 }
+        }
     }
 }

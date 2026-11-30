@@ -18,6 +18,7 @@ import com.example.data.settings.AccentPalette
 import com.example.data.settings.InputDifficultyMode
 import com.example.data.settings.TrainerSettings
 import com.example.data.settings.TrainerSettingsRepository
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -70,6 +71,8 @@ class LanguageLearnerViewModel(application: Application) : AndroidViewModel(appl
     private val _weakFilterCoords = MutableStateFlow<Set<String>>(emptySet())
     val weakFilterCoords: StateFlow<Set<String>> = _weakFilterCoords.asStateFlow()
 
+    private val lessonObserverJobs = mutableListOf<Job>()
+
     init {
         viewModelScope.launch {
             repository.ensureInitialDataLoaded()
@@ -77,29 +80,32 @@ class LanguageLearnerViewModel(application: Application) : AndroidViewModel(appl
     }
 
     fun selectLesson(lesson: LessonEntity) {
+        lessonObserverJobs.forEach { it.cancel() }
+        lessonObserverJobs.clear()
+
         _activeLesson.value = lesson
-        viewModelScope.launch {
+        lessonObserverJobs += viewModelScope.launch {
             repository.getVocabForLesson(lesson.id).collect {
                 _activeVocab.value = it
             }
         }
-        viewModelScope.launch {
+        lessonObserverJobs += viewModelScope.launch {
             repository.getGrammarGuideForLesson(lesson.id).collect {
                 _activeGrammar.value = it
             }
         }
-        viewModelScope.launch {
+        lessonObserverJobs += viewModelScope.launch {
             repository.getSentencesForLesson(lesson.id).collect {
                 _activeSentences.value = it
             }
         }
-        viewModelScope.launch {
+        lessonObserverJobs += viewModelScope.launch {
             repository.observeSrsForLesson(lesson.id).collect {
                 _activeLessonSrs.value = it
             }
         }
         // Keep activeLesson updated with live changes from database
-        viewModelScope.launch {
+        lessonObserverJobs += viewModelScope.launch {
             repository.allLessons.collect { lessonsList ->
                 val updated = lessonsList.firstOrNull { it.id == lesson.id }
                 if (updated != null) {
@@ -225,8 +231,17 @@ class LanguageLearnerViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
+    internal fun clearForTesting() {
+        lessonObserverJobs.forEach { it.cancel() }
+        lessonObserverJobs.clear()
+        viewModelScope.coroutineContext[Job]?.cancel()
+        audioController.release()
+    }
+
     override fun onCleared() {
         super.onCleared()
+        lessonObserverJobs.forEach { it.cancel() }
+        lessonObserverJobs.clear()
         audioController.release()
     }
 }
