@@ -1,22 +1,24 @@
 # Unit and UI Tests
 
-> JVM, Robolectric, in-memory Room, and Compose UI test suites under `app/src/test`.
+> JVM, Robolectric, in-memory Room, Compose UI, and physical-device Android instrumented test suites under `app/src/test` and `app/src/androidTest`.
 
 Last updated: 2026-11-30
 
 ## Test Stack
 
-All automated unit, persistence, audio/speech, generator, and Robolectric Compose UI tests run offline on the JVM via `./gradlew --no-daemon testDebugUnitTest`, configured in `app/build.gradle.kts` with JDK 25 `--enable-native-access=ALL-UNNAMED`, elevated test heap, and `forkEvery = 1L` for deterministic Room/Compose process isolation across Robolectric SDK suites.
+All automated unit, persistence, audio/speech, generator, and Robolectric Compose UI tests run offline on the JVM via `./gradlew --no-daemon testDebugUnitTest`, configured in `app/build.gradle.kts` with JDK 25 `--enable-native-access=ALL-UNNAMED`, elevated test heap, and `forkEvery = 1L` for deterministic Room/Compose process isolation across Robolectric SDK suites. End-to-end instrumented tests running against live `MainActivity`, Room, and `SharedPreferences` on Android hardware execute via `./gradlew --no-daemon connectedDebugAndroidTest`.
 
 ## Cross-references
 
 - [[data-layer]] — tested via `RoomPersistenceAndRepositoryTest`, `CurriculumImporterTest`, `LessonParadigmGeneratorTest`, and `TrainerSettingsRepositoryTest`.
 - [[srs-and-audio]] — tested via `SpacedRepetitionAlgorithmTest`, `DualAudioPlaybackTest`, and `SpeechRecognitionHelperTest`.
-- [[ui-layer]] — tested via Compose UI suites (`CurriculumAndImportUiTest`, `SentencePracticeTest`, `VocabDrillTest`, `SpacedRepetitionTest`, `GrammarMatrixTest`, `ExamModeTest`, `CurriculumProgressionTest`, and `PolyglotFsrsAndMatrixMasteryTest`).
+- [[ui-layer]] — tested via Compose UI suites (`CurriculumAndImportUiTest`, `SentencePracticeTest`, `VocabDrillTest`, `SpacedRepetitionTest`, `GrammarMatrixTest`, `ExamModeTest`, `CurriculumProgressionTest`, `PolyglotFsrsAndMatrixMasteryTest`, and `PolyglotInstrumentedUiTest`).
 
 ## Sources
 
 - `app/build.gradle.kts` — test dependencies, JVM flags, heap limit, and `forkEvery` configuration.
+- `app/src/androidTest/java/com/example/ExampleInstrumentedTest.kt` — Android instrumentation context smoke test.
+- `app/src/androidTest/java/com/example/PolyglotInstrumentedUiTest.kt` — end-to-end on-device Compose UI suite exercising live `MainActivity` across all Polyglot screens.
 - `app/src/test/java/com/example/srs/SpacedRepetitionAlgorithmTest.kt` — `0–5` point ladder, `1d/2d/7d` verification, and legacy SM-2 unit tests.
 - `app/src/test/java/com/example/data/settings/TrainerSettingsRepositoryTest.kt` — `SharedPreferences` trainer settings tests.
 - `app/src/test/java/com/example/data/generator/LessonParadigmGeneratorTest.kt` — 16-lesson combinatorial sentence generation checks.
