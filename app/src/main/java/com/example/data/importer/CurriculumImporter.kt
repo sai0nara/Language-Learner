@@ -27,6 +27,17 @@ data class ImportResult(
 object CurriculumImporter {
     private val moshi = Moshi.Builder().build()
 
+    private fun Any?.asStringMap(): Map<String, Any?>? =
+        (this as? Map<*, *>)?.entries?.mapNotNull { (k, v) ->
+            (k as? String)?.let { it to v }
+        }?.toMap()
+
+    private fun Any?.asStringMapList(): List<Map<String, Any?>>? =
+        (this as? List<*>)?.mapNotNull { it.asStringMap() }
+
+    private fun Any?.asStringList(): List<String>? =
+        (this as? List<*>)?.mapNotNull { it as? String }
+
     // ==========================================
     // JSON PARSER
     // ==========================================
@@ -43,7 +54,7 @@ object CurriculumImporter {
             val sentenceList = mutableListOf<SentenceEntity>()
 
             // Case 1: Full curriculum with lessons
-            val lessonsRaw = root["lessons"] as? List<Map<String, Any>>
+            val lessonsRaw = root["lessons"].asStringMapList()
             if (lessonsRaw != null) {
                 lessonsRaw.forEachIndexed { index, lessonMap ->
                     val lessonId = (lessonMap["id"] as? String) ?: "lesson_${System.currentTimeMillis()}_$index"
@@ -52,13 +63,13 @@ object CurriculumImporter {
                     val grammarFocus = (lessonMap["grammarFocus"] as? String) ?: "General"
                     val level = (lessonMap["level"] as? String) ?: "B1"
 
-                    val vItems = (lessonMap["vocab"] as? List<Map<String, Any>>)?.mapIndexed { vIdx, vMap ->
+                    val vItems = lessonMap["vocab"].asStringMapList()?.mapIndexed { vIdx, vMap ->
                         val target = (vMap["targetWord"] as? String) ?: ""
                         val latin = (vMap["targetWordLatin"] as? String) ?: ""
                         val translation = (vMap["sourceTranslation"] as? String) ?: ""
                         val pos = (vMap["partOfSpeech"] as? String) ?: "Word"
                         val exampleSentence = (vMap["exampleSentence"] as? String) ?: ""
-                        val distractors = (vMap["distractors"] as? List<String>) ?: emptyList()
+                        val distractors = vMap["distractors"].asStringList() ?: emptyList()
                         val audioUri = (vMap["audioUri"] as? String) ?: ""
 
                         VocabItemEntity(
@@ -76,11 +87,11 @@ object CurriculumImporter {
                         )
                     } ?: emptyList()
 
-                    val gGuideMap = lessonMap["grammar"] as? Map<String, Any>
+                    val gGuideMap = lessonMap["grammar"].asStringMap()
                     if (gGuideMap != null) {
                         val gTitle = (gGuideMap["title"] as? String) ?: title
                         val gExplanation = (gGuideMap["explanation"] as? String) ?: ""
-                        val matrixRaw = gGuideMap["matrix"] as? Map<String, Any>
+                        val matrixRaw = gGuideMap["matrix"].asStringMap()
                         val matrixJson = if (matrixRaw != null) {
                             moshi.adapter(Any::class.java).toJson(matrixRaw)
                         } else "{}"
@@ -97,12 +108,12 @@ object CurriculumImporter {
                         )
                     }
 
-                    val sItems = (lessonMap["sentences"] as? List<Map<String, Any>>)?.mapIndexed { sIdx, sMap ->
+                    val sItems = lessonMap["sentences"].asStringMapList()?.mapIndexed { sIdx, sMap ->
                         val src = (sMap["sourceSentence"] as? String) ?: ""
                         val tgt = (sMap["targetSentence"] as? String) ?: ""
                         val tgtLatin = (sMap["targetSentenceLatin"] as? String) ?: ""
-                        val tokens = (sMap["tokens"] as? List<String>) ?: tgtLatin.ifBlank { tgt }.split(" ")
-                        val distractors = (sMap["distractors"] as? List<String>) ?: emptyList()
+                        val tokens = sMap["tokens"].asStringList() ?: tgtLatin.ifBlank { tgt }.split(" ")
+                        val distractors = sMap["distractors"].asStringList() ?: emptyList()
                         val hint = (sMap["hint"] as? String) ?: ""
                         val audioUri = (sMap["audioUri"] as? String) ?: ""
                         val matrixTense = (sMap["matrixTense"] as? String) ?: "PRESENT"
@@ -129,7 +140,7 @@ object CurriculumImporter {
                         )
                     } ?: emptyList()
 
-                    val paradigmRaw = lessonMap["paradigm"] as? Map<String, Any>
+                    val paradigmRaw = lessonMap["paradigm"].asStringMap()
                     val paradigmJson = if (paradigmRaw != null) {
                         moshi.adapter(Any::class.java).toJson(paradigmRaw)
                     } else "{}"
@@ -153,7 +164,7 @@ object CurriculumImporter {
                 }
             } else {
                 // Case 2: Direct list of vocabulary words in JSON
-                val vocabRaw = root["vocab"] as? List<Map<String, Any>>
+                val vocabRaw = root["vocab"].asStringMapList()
                 if (vocabRaw != null) {
                     val defaultLessonId = "imported_vocab_${System.currentTimeMillis()}"
                     val vItems = vocabRaw.mapIndexed { idx, vMap ->

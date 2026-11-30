@@ -178,7 +178,7 @@ class LanguageLearnerViewModel(application: Application) : AndroidViewModel(appl
     fun setAccentPalette(palette: AccentPalette) = settingsRepository.setAccentPalette(palette)
 
     fun playAudio(text: String, audioUri: String? = null, isTargetLanguage: Boolean = true) {
-        val locale = if (isTargetLanguage) Locale("sr", "RS") else Locale("ru", "RU")
+        val locale = if (isTargetLanguage) Locale.forLanguageTag("sr-RS") else Locale.forLanguageTag("ru-RU")
         audioController.speak(text, audioUri, locale)
     }
 
