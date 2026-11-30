@@ -58,10 +58,10 @@
     - [x] Write failing Robolectric Compose UI tests in `CurriculumAndImportUiTest` for the 4-tab `TabRow` (`Уроки`, `Повторение`, `Экзамен`, `Импорт`), `settings_button` sheet toggles, `vocabLearnedPercent%` badge, and `"Сбросить прогресс урока"` confirmation dialog
     - [x] Implement UI updates in `CurriculumScreen.kt`, `LessonDetailScreen.kt`, and `MainActivity.kt`
     - [x] Run full `testDebugUnitTest` suite and refactor
-- [ ] Task: Conductor - User Manual Verification 'Phase 4: Multi-Lesson Exam Mode (`Экзамен`), Offline Pronunciation Mode (`Произношение`) & Dashboard UI' (Protocol in workflow.md)
+- [x] Task: Conductor - User Manual Verification 'Phase 4: Multi-Lesson Exam Mode (`Экзамен`), Offline Pronunciation Mode (`Произношение`) & Dashboard UI' (Protocol in workflow.md)
 
 ## Phase 5: Product Documentation (`Docs/psd/`, `Docs/tests/`, `Docs/index.md`) & LLM Wiki Synchronization
-- [ ] Task: Update `Docs/psd/`, `Docs/tests/`, and `Docs/index.md` for all 9 Polyglot features
+- [~] Task: Update `Docs/psd/`, `Docs/tests/`, and `Docs/index.md` for all 9 Polyglot features
     - [ ] Update all 7 existing `Docs/psd/*.md` and `Docs/tests/*.md` to match the implemented Polyglot architecture and test suites
     - [ ] Create `Docs/psd/exam-mode.md`, `Docs/tests/exam-mode.md`, `Docs/psd/pronunciation-mode.md`, and `Docs/tests/pronunciation-mode.md`, and promote both features in `Docs/index.md`
 - [ ] Task: Synchronize `wiki/` vault pages and run full verification gates
