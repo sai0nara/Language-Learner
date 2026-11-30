@@ -13,7 +13,7 @@ class AudioController(private val context: Context) : TextToSpeech.OnInitListene
     private var tts: TextToSpeech? = null
     private var isTtsReady = false
     private var mediaPlayer: MediaPlayer? = null
-    private var currentLanguageLocale: Locale = Locale("sr", "RS")
+    private var currentLanguageLocale: Locale = Locale.forLanguageTag("sr-RS")
 
     init {
         tts = TextToSpeech(context.applicationContext, this)
@@ -35,7 +35,7 @@ class AudioController(private val context: Context) : TextToSpeech.OnInitListene
             if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
                 // Fallback to Slavic or default if specific Serbian voice is not installed
                 Log.w("AudioController", "Language $locale not supported, attempting fallback")
-                val fallback = Locale("hr", "HR")
+                val fallback = Locale.forLanguageTag("hr-HR")
                 if (it.setLanguage(fallback) == TextToSpeech.LANG_NOT_SUPPORTED) {
                     it.setLanguage(Locale.getDefault())
                 }
