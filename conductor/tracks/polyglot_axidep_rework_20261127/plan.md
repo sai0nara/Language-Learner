@@ -61,10 +61,10 @@
 - [x] Task: Conductor - User Manual Verification 'Phase 4: Multi-Lesson Exam Mode (`Экзамен`), Offline Pronunciation Mode (`Произношение`) & Dashboard UI' (Protocol in workflow.md)
 
 ## Phase 5: Product Documentation (`Docs/psd/`, `Docs/tests/`, `Docs/index.md`) & LLM Wiki Synchronization
-- [~] Task: Update `Docs/psd/`, `Docs/tests/`, and `Docs/index.md` for all 9 Polyglot features
-    - [ ] Update all 7 existing `Docs/psd/*.md` and `Docs/tests/*.md` to match the implemented Polyglot architecture and test suites
-    - [ ] Create `Docs/psd/exam-mode.md`, `Docs/tests/exam-mode.md`, `Docs/psd/pronunciation-mode.md`, and `Docs/tests/pronunciation-mode.md`, and promote both features in `Docs/index.md`
-- [ ] Task: Synchronize `wiki/` vault pages and run full verification gates
-    - [ ] Update `wiki/service/overview.md`, `wiki/modules/data-layer.md`, `wiki/modules/srs-and-audio.md`, `wiki/modules/ui-layer.md`, and `wiki/tests/unit-and-ui-tests.md` with current citations and dates
-    - [ ] Execute `./gradlew --no-daemon testDebugUnitTest`, `./gradlew --no-daemon assembleDebug`, `python3 wiki/lint.py`, and `python3 wiki/test_lint.py` confirming zero errors
+- [x] Task: Update `Docs/psd/`, `Docs/tests/`, and `Docs/index.md` for all 9 Polyglot features (f86a579)
+    - [x] Update all 7 existing `Docs/psd/*.md` and `Docs/tests/*.md` to match the implemented Polyglot architecture and test suites
+    - [x] Create `Docs/psd/exam-mode.md`, `Docs/tests/exam-mode.md`, `Docs/psd/pronunciation-mode.md`, and `Docs/tests/pronunciation-mode.md`, and promote both features in `Docs/index.md`
+- [x] Task: Synchronize `wiki/` vault pages and run full verification gates (ee5f383)
+    - [x] Update `wiki/service/overview.md`, `wiki/modules/data-layer.md`, `wiki/modules/srs-and-audio.md`, `wiki/modules/ui-layer.md`, and `wiki/tests/unit-and-ui-tests.md` with current citations and dates
+    - [x] Execute `./gradlew --no-daemon testDebugUnitTest`, `./gradlew --no-daemon assembleDebug`, `python3 wiki/lint.py`, and `python3 wiki/test_lint.py` confirming zero errors
 - [ ] Task: Conductor - User Manual Verification 'Phase 5: Product Documentation (`Docs/psd/`, `Docs/tests/`, `Docs/index.md`) & LLM Wiki Synchronization' (Protocol in workflow.md)
