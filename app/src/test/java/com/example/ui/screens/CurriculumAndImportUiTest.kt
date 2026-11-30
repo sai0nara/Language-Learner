@@ -4,12 +4,15 @@ import android.app.Application
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.AppDatabase
 import com.example.data.model.LessonEntity
@@ -239,5 +242,38 @@ class CurriculumAndImportUiTest {
         composeRule.onNodeWithTag("reset_lesson_progress_button").performScrollTo().performClick()
         composeRule.onNodeWithTag("confirm_reset_lesson_progress_button").performClick()
         assertTrue(lessonResetTriggered)
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w320dp-h640dp")
+    fun `trainerSettingsSheet palette chips wrap and render full text on narrow screen`() {
+        composeRule.setContent {
+            LanguageLearnerTheme {
+                CurriculumScreen(
+                    viewModel = viewModel,
+                    onOpenLesson = {},
+                    onOpenSrsReview = {},
+                    onOpenImportExport = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("settings_button").performClick()
+        composeRule.onNodeWithTag("trainer_settings_sheet").assertIsDisplayed()
+
+        AccentPalette.entries.forEach { palette ->
+            composeRule.onNodeWithTag("setting_palette_${palette.name}")
+                .performScrollTo()
+                .assertIsDisplayed()
+            val labelNode = composeRule.onNodeWithText(palette.displayName)
+            labelNode.assertIsDisplayed()
+            assertTrue(
+                "Palette label '${palette.displayName}' clipped on narrow screen",
+                labelNode.getUnclippedBoundsInRoot().width > 20.dp
+            )
+        }
+
+        composeRule.onNodeWithTag("setting_palette_AMBER").performScrollTo().performClick()
+        assertEquals(AccentPalette.AMBER, viewModel.trainerSettings.value.accentPalette)
     }
 }

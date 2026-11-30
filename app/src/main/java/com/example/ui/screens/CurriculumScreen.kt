@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -340,7 +342,7 @@ fun CurriculumScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun TrainerSettingsSheet(
     settings: TrainerSettings,
@@ -437,9 +439,10 @@ private fun TrainerSettingsSheet(
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 InputDifficultyMode.entries.forEach { mode ->
                     val label = when (mode) {
@@ -450,7 +453,7 @@ private fun TrainerSettingsSheet(
                     FilterChip(
                         selected = settings.inputDifficultyMode == mode,
                         onClick = { onInputModeChange(mode) },
-                        label = { Text(label) },
+                        label = { Text(label, maxLines = 1) },
                         modifier = Modifier.testTag("setting_mode_${mode.name}")
                     )
                 }
@@ -462,15 +465,16 @@ private fun TrainerSettingsSheet(
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 AccentPalette.entries.forEach { palette ->
                     FilterChip(
                         selected = settings.accentPalette == palette,
                         onClick = { onPaletteChange(palette) },
-                        label = { Text(palette.displayName, fontSize = 11.sp) },
+                        label = { Text(palette.displayName, maxLines = 1) },
                         modifier = Modifier.testTag("setting_palette_${palette.name}")
                     )
                 }
