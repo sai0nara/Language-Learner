@@ -30,7 +30,7 @@
     - [x] Run Compose UI tests and refactor
 - [x] Task: Conductor - User Manual Verification 'Phase 2: Polyglot Words 0–5 Point Ladder, Browsable Словарь & 1d -> 2d -> 7d Verification' (Protocol in workflow.md)
 
-## Phase 3: Endless Sentence Trainer, `"Ой, ошибся"` Undo, Auto-Check/Advance & Context-Synced `3x3` Hints
+## Phase 3: Endless Sentence Trainer, `"Ой, ошибся"` Undo, Auto-Check/Advance & Context-Synced `3x3` Hints [checkpoint: 3cb96cc]
 - [x] Task: Build `LessonParadigmGenerator` for `50+` combinatorial permutations per lesson (8e0dcb6)
     - [x] Write failing unit tests verifying `>= 50` distinct Affirmative / Negative / Interrogative permutations per lesson across all 16 lessons (and custom `paradigmJson`), non-repeating consecutive prompts, and disjoint morphological distractors
     - [x] Implement `LessonParadigmGenerator.kt` and paradigm definitions in `InitialCurriculumData.kt`
@@ -43,7 +43,7 @@
     - [x] Write failing Robolectric Compose UI tests in `SentencePracticeTest` for endless prompt generation, `"Ой, ошибся"` (`undo_last_word_button`), `autoCheckEnabled` (`true` vs `false`), `autoAdvanceEnabled` (`true` vs `"Дальше"`), `speakSelectedWordsEnabled` / `speakFullSentenceEnabled` gating, `?` assisted `0`-credit rule, and `KEYBOARD` input mode
     - [x] Implement upgraded trainer mechanics in `SentencePracticeScreen.kt` and `LanguageLearnerViewModel.kt`
     - [x] Run Compose UI tests and refactor
-- [ ] Task: Conductor - User Manual Verification 'Phase 3: Endless Sentence Trainer, `"Ой, ошибся"` Undo, Auto-Check/Advance & Context-Synced `3x3` Hints' (Protocol in workflow.md)
+- [x] Task: Conductor - User Manual Verification 'Phase 3: Endless Sentence Trainer, `"Ой, ошибся"` Undo, Auto-Check/Advance & Context-Synced `3x3` Hints' (Protocol in workflow.md)
 
 ## Phase 4: Multi-Lesson Exam Mode (`Экзамен`), Offline Pronunciation Mode (`Произношение`) & Dashboard UI
 - [ ] Task: Implement `SpeechRecognitionHelper` and `SPEECH` oral input mode
@@ -54,8 +54,8 @@
     - [ ] Write failing unit and Robolectric Compose UI tests (`ExamModeTest`) for unlocked-only lesson multi-selection, `10 * K` interleaved task generation, hidden `?` hints, `"Ой, ошибся"` + `autoCheckEnabled`/`autoAdvanceEnabled` support, isolated `ExamSessionEntity` grading, and `"Повторить урок N"` navigation
     - [ ] Implement `ExamScreen.kt` and exam session state in `LanguageLearnerViewModel.kt` and `CurriculumRepository.kt`
     - [ ] Run unit and Compose UI tests and refactor
-- [ ] Task: Update `CurriculumScreen` (4 tabs + Trainer Settings sheet) and `LessonDetailScreen`
-    - [ ] Write failing Robolectric Compose UI tests in `CurriculumAndImportUiTest` for the 4-tab `TabRow` (`Уроки`, `Повторение`, `Экзамен`, `Импорт`), `settings_button` sheet toggles, `vocabLearnedPercent%` badge, and `"Сбросить прогресс урока"` confirmation dialog
+- [~] Task: Update `CurriculumScreen` (4 tabs + Trainer Settings sheet) and `LessonDetailScreen`
+    - [~] Write failing Robolectric Compose UI tests in `CurriculumAndImportUiTest` for the 4-tab `TabRow` (`Уроки`, `Повторение`, `Экзамен`, `Импорт`), `settings_button` sheet toggles, `vocabLearnedPercent%` badge, and `"Сбросить прогресс урока"` confirmation dialog
     - [ ] Implement UI updates in `CurriculumScreen.kt`, `LessonDetailScreen.kt`, and `MainActivity.kt`
     - [ ] Run full `testDebugUnitTest` suite and refactor
 - [ ] Task: Conductor - User Manual Verification 'Phase 4: Multi-Lesson Exam Mode (`Экзамен`), Offline Pronunciation Mode (`Произношение`) & Dashboard UI' (Protocol in workflow.md)
