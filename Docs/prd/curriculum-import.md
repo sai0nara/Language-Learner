@@ -1,88 +1,88 @@
 # Curriculum Import & Export — Product Requirements
 
-> Enables self-directed learners to import custom XML, CSV, and JSON curricula offline and export sample templates.
+> Enables self-directed learners to import custom JSON, CSV, and XML curricula offline (including 3x3 matrices and optional combinatorial sentence paradigms) and export sample templates.
 
-Last updated: 2026-11-17
+Last updated: 2026-11-30
 
 ## Overview
 
-Self-directed learners need full control over their study materials without relying on cloud servers. The import/export feature in `app/src/main/java/com/example/ui/screens/ImportExportScreen.kt`, `app/src/main/java/com/example/ui/viewmodel/LanguageLearnerViewModel.kt`, `app/src/main/java/com/example/data/importer/CurriculumImporter.kt`, and `app/src/main/java/com/example/data/repository/CurriculumRepository.kt` lets users load custom lessons, vocabulary decks, 3x3 grammar matrices, and sentence drills from files or clipboard text, or reset to the built-in seed curriculum.
+Self-directed learners need full control over their study materials without relying on cloud servers. `app/src/main/java/com/example/ui/screens/ImportExportScreen.kt`, `app/src/main/java/com/example/ui/viewmodel/LanguageLearnerViewModel.kt`, `app/src/main/java/com/example/data/importer/CurriculumImporter.kt`, and `app/src/main/java/com/example/data/repository/CurriculumRepository.kt` parse custom lessons, Latin-rendered target vocabulary, `3x3` grammar matrices, static sentences, and optional combinatorial paradigm templates from local files or pasted text, seeding imported lessons and words directly into the Polyglot `4.5 / 5.0` lesson gate and `0–5` word point system.
 
 ## Goals / Non-goals
 
 **Goals**
 
-- Parse custom curricula in JSON, CSV, and XML formats completely offline.
-- Provide one-tap sample templates for JSON, CSV, and XML so users can author compatible decks.
-- Upsert imported lessons, vocabulary, grammar guides, and sentences into Room and automatically enroll imported vocabulary into SRS.
-- Allow resetting the local database back to the default offline curriculum.
+- Parse custom curricula in JSON, CSV, and XML formats completely offline while maintaining backward compatibility with existing deck files.
+- Provide one-tap sample templates (`JSON`, `CSV`, `XML`) using Latin Serbian target examples and Russian translation distractors.
+- Upsert imported lessons (`masteryScore = 0.0f`, first batch lesson `isUnlocked = true`), grammar guides, sentences, optional paradigm slot tables, and vocabulary (`points = 0`, `state = "UNSEEN"`) into Room.
+- Allow resetting the local database back to the built-in `16`-lesson Polyglot curriculum.
 
 **Non-goals**
 
 - Cloud-hosted deck marketplaces or mandatory account synchronization.
-- Artificial file-size, character-length, or item-count limits beyond platform memory constraints.
+- Arbitrary file-size or item-count caps below platform memory limits.
 
 ## User stories
 
-- As a self-directed learner, I want to import a JSON, CSV, or XML file from device storage or pasted text so that I can study my own textbook or tutor materials offline.
-- As a curriculum author, I want to load and copy a sample JSON/CSV/XML template in the app so that I know the exact schema expected by the importer.
-- As a learner, I want to reset the curriculum to the default seed data if I want a fresh start.
+- As a self-directed learner, I want to import a JSON, CSV, or XML file from device storage or clipboard text so that I can drill custom vocabulary (`15`-word batches, `0–5` points) and sentences (`4.5 / 5.0` progression) offline.
+- As a curriculum author, I want JSON lessons to accept both explicit `sentences` arrays and optional `paradigm` verb/pronoun tables so custom lessons can generate `50+` combinatorial Polyglot sentences without listing each permutation by hand.
+- As a learner, I want to reset the database back to the built-in `16`-lesson Serbian B1 curriculum in one tap.
 
 ## Functional requirements
 
-- **FR-1 (JSON import modes & schema):** Support importing JSON root objects (`Map<String, Any>`) in two modes:
-  1. **Full `lessons` array mode:** When root key `lessons` is present, parse each lesson object (`id` defaulting to `"lesson_<timestamp>_<index>"`, `title` defaulting to `"Custom Lesson <index+1>"`, `subtitle` defaulting to `""`, `grammarFocus` defaulting to `"General"`, `level` defaulting to `"B1"`, sequential `orderIndex = index + 1`) along with nested `vocab` (`targetWord`, `targetWordLatin`, `sourceTranslation`, `partOfSpeech` defaulting to `"Word"`, `distractors` string list, `audioUri`; `id = "vocab_<lessonId>_<vIdx>"`), optional nested `grammar` (`title` defaulting to lesson `title`, `explanation`, and `matrix` object serialized as `matrixJson` or `"{}"` if absent; `id = "grammar_<lessonId>"`, `summary = subtitle`), and nested `sentences` (`sourceSentence`, `targetSentence`, `targetSentenceLatin`, `tokens` defaulting to space-split `targetSentence`, `distractors`, `hint`, `audioUri`; `id = "sent_<lessonId>_<sIdx>"`). Return message `"Imported <L> lessons, <V> vocab words, and <S> sentences."`.
-  2. **Standalone `vocab` array mode:** When `lessons` is absent and root key `vocab` is present, parse each vocabulary object (`targetWord`, `targetWordLatin`, `sourceTranslation`, `partOfSpeech` defaulting to `"Word"`, `audioUri`; `id = "vocab_<defaultLessonId>_<idx>"`) into a single synthetic `LessonEntity` (`id = "imported_vocab_<timestamp>"`, `orderIndex = 99`, `title = "Imported Vocabulary"`, `subtitle = "Imported via JSON"`, `grammarFocus = "Vocabulary"`, `level = "Custom"`, `vocabCount = <V>`, `sentenceCount = 0`). Return message `"Imported <V> vocabulary items successfully"`.
-  3. **Empty / missing keys:** A valid JSON object lacking both `lessons` and `vocab` (e.g., `{}`) or having `"lessons": []` returns an empty `ImportResult` with `"Imported 0 lessons, 0 vocab words, and 0 sentences."` and performs no database write. A JSON `null` literal returns `"Invalid JSON structure"`.
-- **FR-2 (CSV import & tokenization):** Support importing comma- and semicolon-delimited CSV vocabulary lists:
-  - Filter out blank/whitespace-only lines; if none remain, return an empty `ImportResult` with message `"CSV file is empty"` and do not modify Room.
-  - Detect the file-wide delimiter from the first non-blank line (`";"` if that line contains `";"`, else `","`).
-  - Skip the first non-blank line as a header row iff its lowercased text contains `"target"` or `"serbian"`.
-  - Tokenize each data line with quote-toggling on `"` characters (preserving delimiters inside quotes and stripping `"` characters; unclosed quotes extend to end-of-line) and trim each token.
-  - Map up to 6 positional columns per row (`0: targetWord`, `1: targetWordLatin = ""`, `2: sourceTranslation = ""`, `3: partOfSpeech = "Word"`, `4: exampleSentence = ""`, `5: audioUri = ""`; extra columns ignored). Rows with missing or blank `targetWord` are skipped.
-  - Wrap parsed items (`id = "csv_vocab_<idx>"`) in a single synthetic `LessonEntity` (`id = "csv_lesson_<timestamp>"`, `orderIndex = 100`, `title = "Imported CSV Deck"`, `subtitle = "Imported <V> words"`, `grammarFocus = "Lexical Study"`, `level = "Custom"`, `vocabCount = <V>`, `sentenceCount = 0`) and return `"Imported CSV deck with <V> words."`.
-- **FR-3 (XML import):** Support importing XML documents via `XmlPullParser`:
-  - Parse `<lesson>` elements (attributes `id` defaulting to `"xml_l_<timestamp>"`, `title` defaulting to `"Lesson <order>"`, `grammarFocus` defaulting to `"Grammar"`, `level` defaulting to `"B1"`, sequential `orderIndex` starting at `1`, `subtitle = "Imported XML Lesson"`).
-  - Parse `<vocab>` elements inside a lesson (attributes `target` [skipped if blank], `latin = ""`, `translation = ""`, `pos = "Word"`, `audio = ""`; `id = "xml_v_<idx>"`).
-  - Parse `<sentence>` elements inside a lesson (attributes `source = ""`, `target = ""`, `latin = ""`, `tokens` [comma-separated, defaulting to `target`], `distractors` [comma-separated, blank tokens filtered], `hint = ""`, `audio = ""`; `id = "xml_s_<idx>"`).
-  - Ignore `<vocab>` or `<sentence>` elements appearing before any `<lesson>` tag (`currentLessonId` is empty), and ignore unsupported tags such as `<grammar>` (`grammarGuides` is always empty for XML).
-  - Return `"Imported XML with <L> lessons, <V> words, <S> sentences."` (if `<L> == 0` and `<V> == 0`, no database write occurs).
-- **FR-4 (Room upsert, lesson unlocking, and SRS seeding):** When `ImportResult.lessons` or `ImportResult.vocabItems` is non-empty, `CurriculumRepository.importCurriculum` persists entities on `Dispatchers.IO` using `@Insert(onConflict = OnConflictStrategy.REPLACE)`:
-  - Existing curriculum entities with non-colliding IDs remain intact (merge/upsert by primary key; replacing an existing `LessonEntity` ID cascades deletion to its prior child rows via foreign keys).
-  - The first lesson in the imported batch (`idx == 0`) is forced to `isUnlocked = true`, while all subsequent lessons in the batch (`idx > 0`) retain `isUnlocked = false`, and all imported lessons have `masteryScore = 0f`.
-  - Every imported `VocabItemEntity` seeds an `SrsReviewEntity` (`id = v.id`, `itemType = "VOCAB"`, `repetition = 0`, `intervalDays = 1`, `easeFactor = 2.5f`, `nextReviewTimestamp = now`, `lastQuality = 0`) via `OnConflictStrategy.REPLACE`, resetting any existing SRS card sharing the same primary key without creating duplicate rows.
-- **FR-5 (Error handling & UI feedback):**
-  - Malformed JSON, CSV, or XML exceptions are caught and return an empty `ImportResult` with `"JSON parse error: <localizedMessage>"`, `"CSV parse error: <localizedMessage>"`, or `"XML parse error: <localizedMessage>"` without modifying Room. An unrecognized format string in `LanguageLearnerViewModel.importData` returns `"Unsupported format: <format>"`.
-  - SAF file picker (`ActivityResultContracts.GetContent` with `"*/*"` filter) auto-detects format from trimmed file content (`"<"` → `"XML"`, `"{"` or `"["` → `"JSON"`, else `"CSV"`), displays the result `message` in both the on-screen status card and a `Toast.LENGTH_LONG`, sets `statusMessage = "Не удалось открыть выбранный файл"` if `openInputStream` returns `null`, sets `statusMessage = "Ошибка чтения файла: <localizedMessage>"` on I/O exceptions, and is a no-op when cancelled (`uri == null`).
-  - Manual paste submit button (`submit_import_text_button`) is enabled only when `pastedText.isNotBlank() && !isImporting`, showing a `CircularProgressIndicator` while `isImporting` is true to prevent double-submission.
-  - Sample template buttons (`JSON`, `CSV`, `XML`) copy the corresponding template from `CurriculumImporter` to the clipboard, populate `pastedText`, switch `selectedFormat`, and show a `Toast.LENGTH_SHORT` (`"Шаблон JSON скопирован"`, `"Шаблон CSV скопирован"`, `"Шаблон XML скопирован"`).
-  - Tapping the reset button (`reset_defaults_button`) immediately invokes `viewModel.resetToDefaults()` (`db.lessonDao().clearAll()` followed by `ensureInitialDataLoaded()`, without a confirmation dialog) and sets `statusMessage = "База сброшена до стандартной программы B1 Сербского языка."`.
+- **FR-1 (JSON Import Modes & Optional Paradigm Schema):** Support importing JSON root objects (`Map<String, Any>`) in two modes:
+  1. **Full `lessons` array mode:** When root key `lessons` is present, parse each lesson object (`id` defaulting to `"lesson_<timestamp>_<index>"`, `title` defaulting to `"Custom Lesson <index+1>"`, `subtitle` defaulting to `""`, `grammarFocus` defaulting to `"General"`, `level` defaulting to `"B1"`, sequential `orderIndex = index + 1`) along with:
+     - Nested `vocab`: `targetWord`, `targetWordLatin` (defaulting to `targetWord` when omitted), `sourceTranslation`, `partOfSpeech` defaulting to `"Word"`, `exampleSentence` defaulting to `""`, `distractors` string list (Russian translation distractors), `audioUri`; `id = "vocab_<lessonId>_<vIdx>"`.
+     - Optional nested `grammar`: `title` defaulting to lesson `title`, `explanation`, and `matrix` object serialized as `matrixJson` (`"{}"` if absent); `id = "grammar_<lessonId>"`, `summary = subtitle`.
+     - Nested `sentences`: `sourceSentence`, `targetSentence`, `targetSentenceLatin` (defaulting to `targetSentence`), `matrixTense` defaulting to `"PRESENT"`, `matrixForm` defaulting to `"AFFIRMATIVE"`, `personGroup` defaulting to `"1SG"`, `tokens` defaulting to space-split `targetSentenceLatin`, `distractors` (disjoint Latin morphological distractors), `hint`, `audioUri`; `id = "sent_<lessonId>_<sIdx>"`.
+     - Optional nested `paradigm`: combinatorial slot definitions (`pronouns`, `verbs`, `objects`, `timeMarkers`) persisted on the lesson/grammar entity so `SentencePracticeScreen` (`Docs/prd/sentence-practice.md`) can synthesize paradigm permutations for imported lessons.
+     - Return `"Imported <L> lessons, <V> vocab words, and <S> sentences."`.
+  2. **Standalone `vocab` array mode:** When `lessons` is absent and root key `vocab` is present, wrap parsed items (`id = "vocab_<defaultLessonId>_<idx>"`) in a synthetic `LessonEntity` (`id = "imported_vocab_<timestamp>"`, `orderIndex = 99`, `title = "Imported Vocabulary"`, `subtitle = "Imported via JSON"`, `grammarFocus = "Vocabulary"`, `level = "Custom"`, `vocabCount = <V>`, `sentenceCount = 0`) and return `"Imported <V> vocabulary items successfully"`.
+  3. **Empty / missing keys:** A valid JSON object lacking both `lessons` and `vocab` (`{}`) or having `"lessons": []` returns `"Imported 0 lessons, 0 vocab words, and 0 sentences."` with `0` database writes; a JSON `null` literal returns `"Invalid JSON structure"`.
+- **FR-2 (CSV Import & Tokenization):**
+  - Filter blank/whitespace-only lines; if `0` lines remain, return `"CSV file is empty"` without modifying Room.
+  - Detect delimiter from the first non-blank line (`";"` if present, else `","`) and skip that line as a header iff its lowercased text contains `"target"` or `"serbian"`.
+  - Tokenize each row with `"` quote-toggling and trim each column (`0: targetWord`, `1: targetWordLatin`, `2: sourceTranslation`, `3: partOfSpeech = "Word"`, `4: exampleSentence = ""`, `5: audioUri = ""`), skipping rows where `targetWord` is blank.
+  - Wrap parsed items (`id = "csv_vocab_<idx>"`) in a synthetic `LessonEntity` (`id = "csv_lesson_<timestamp>"`, `orderIndex = 100`, `title = "Imported CSV Deck"`) and return `"Imported CSV deck with <V> words."`.
+- **FR-3 (XML Import):**
+  - Parse `<lesson>`, nested `<vocab>` (`target`, `latin`, `translation`, `pos`, `audio`), and nested `<sentence>` (`source`, `target`, `latin`, `tokens`, `distractors`, `hint`, `audio`) elements via `XmlPullParser`, ignoring orphan `<vocab>`/`<sentence>` tags outside `<lesson>` and returning `"Imported XML with <L> lessons, <V> words, <S> sentences."`.
+- **FR-4 (Room Upsert, Lesson Unlocking & Polyglot `0–5` Word Point Seeding):**
+  - Persist non-empty `ImportResult` entities on `Dispatchers.IO` via `OnConflictStrategy.REPLACE`.
+  - Force the first lesson in the imported batch (`idx == 0`) to `isUnlocked = true`, set `idx > 0` lessons to `isUnlocked = false`, and initialize `masteryScore = 0f`, `correctAnswersInLast100 = 0`, `totalAnswersInLast100 = 0`, and `isCompleted = false`.
+  - Seed every imported `VocabItemEntity` into `srs_reviews` (`id = v.id`, `lessonId = v.lessonId`, `points = 0`, `exposures = 0`, `verificationStage = 0`, `state = "UNSEEN"`, `dueAt = now`) via `OnConflictStrategy.REPLACE` without duplicate rows.
+- **FR-5 (Error Handling, SAF File Picker, Templates & Reset):**
+  - Catch malformed JSON/CSV/XML inputs without crashing, returning `"JSON parse error: <localizedMessage>"`, `"CSV parse error: <localizedMessage>"`, or `"XML parse error: <localizedMessage>"` with `0` Room mutations.
+  - Auto-detect SAF file format from leading trimmed character (`"<"` -> `"XML"`, `"{"` or `"["` -> `"JSON"`, else `"CSV"`), surface I/O errors in `statusMessage`, copy `JSON`/`CSV`/`XML` templates to clipboard with `Toast.LENGTH_SHORT`, and reset to the built-in `16`-lesson seed dataset when `reset_defaults_button` is tapped.
 
 ## Non-functional requirements
 
-- **Offline-first:** All file reading, parsing, and database persistence execute locally without network access.
-- **Resilience:** Malformed inputs never throw uncaught exceptions on the UI thread.
+- **Offline-first:** All file reading, parsing, and Room transactions execute locally with `0` network calls.
+- **Resilience:** Malformed or truncated files never throw unhandled exceptions on the main thread.
 
 ## Acceptance criteria
 
-The product specification (`Docs/psd/curriculum-import.md`) defines how these requirements are met; the test cases (`Docs/tests/curriculum-import.md`) verify them.
+- **AC-1 (Imported Lesson & Word Point Initialization):** Given a valid JSON deck with `2` lessons and `12` vocabulary items, when imported, then Lesson 1 has `isUnlocked = true` and `masteryScore = 0.0f`, Lesson 2 has `isUnlocked = false`, and all `12` `srs_reviews` rows initialize at `points = 0` and `state = "UNSEEN"`.
+- **AC-2 (Malformed Input Isolation):** Given existing progress in Room, when the user submits malformed XML or JSON, then an error message is returned and existing lessons, Rolling-100 answers, and word points remain unchanged.
+
+Further specification and verification scenarios live in `Docs/psd/curriculum-import.md` and `Docs/tests/curriculum-import.md`.
 
 ## Out of scope
 
-- Remote URL fetching or cloud sync of imported decks.
-- XML or CSV import of 3x3 grammar guides (supported in JSON only).
+- Remote URL deck downloads or XML/CSV authoring of `3x3` grammar matrices (supported in JSON).
 
 ## Cross-references
 
 - `Docs/psd/curriculum-import.md` — the specification that implements these requirements.
 - `Docs/tests/curriculum-import.md` — the test cases that verify them.
-- [[data-layer]] — where the importer and repository persistence are explained.
+- `Docs/prd/vocab-drills.md` — `0–5` point ladder consuming seeded `UNSEEN` vocabulary.
+- `Docs/prd/sentence-practice.md` — combinatorial paradigm and sentence consumption.
+- [[data-layer]] — importer and repository persistence overview.
 
 ## Sources
 
 - `app/src/main/java/com/example/data/importer/CurriculumImporter.kt` — JSON, CSV, and XML parsers and sample templates.
-- `app/src/main/java/com/example/data/repository/CurriculumRepository.kt` — persistence of imported curricula, reset to defaults, and SRS card creation.
-- `app/src/main/java/com/example/ui/screens/ImportExportScreen.kt` — import/export UI screen, template actions, reset button, and SAF file picker integration.
+- `app/src/main/java/com/example/data/repository/CurriculumRepository.kt` — persistence of imported curricula, reset to defaults, and word-point seeding.
+- `app/src/main/java/com/example/ui/screens/ImportExportScreen.kt` — import/export UI screen, template actions, reset button, and SAF file picker.
 - `app/src/main/java/com/example/ui/viewmodel/LanguageLearnerViewModel.kt` — `importData` format routing and `resetToDefaults` orchestration.
 - `Docs/psd/curriculum-import.md` — product specification.
 - `Docs/tests/curriculum-import.md` — test cases.

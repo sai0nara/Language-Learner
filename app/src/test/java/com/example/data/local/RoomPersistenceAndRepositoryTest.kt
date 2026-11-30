@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.importer.ImportResult
+import com.example.data.model.ExamSessionEntity
 import com.example.data.model.GrammarGuideEntity
 import com.example.data.model.LessonAnswerEntity
 import com.example.data.model.LessonEntity
@@ -11,7 +12,6 @@ import com.example.data.model.SentenceEntity
 import com.example.data.model.SrsReviewEntity
 import com.example.data.model.VocabItemEntity
 import com.example.data.repository.CurriculumRepository
-import com.example.srs.ReviewGrade
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -141,20 +141,28 @@ class RoomPersistenceAndRepositoryTest {
     }
 
     @Test
-    fun `repository recordSrsResult and enrollInSrs persist SM-2 updates`() = runTest {
+    fun `repository recordWordAttempt and enrollInSrs persist Polyglot 0-5 point updates`() = runTest {
+        db.lessonDao().insertLesson(LessonEntity("l1", 1, "L1", "", "F1", isUnlocked = true))
         val vocab = VocabItemEntity("v1", "l1", "хтети", "hteti", "хотеть", "Verb")
+        db.vocabDao().insertVocabItems(listOf(vocab))
+
         repository.enrollInSrs(vocab)
         val enrolled = db.srsDao().getSrsItemById("v1")
         assertNotNull(enrolled)
-        assertEquals(0, enrolled!!.repetition)
+        assertEquals(0, enrolled!!.points)
+        assertEquals("UNSEEN", enrolled.state)
 
-        // Re-enrolling existing item should not overwrite it
-        repository.recordSrsResult(enrolled, ReviewGrade.GOOD)
+        repository.markWordIntroduced(vocab, nowMs = 1_000_000L)
+        repeat(4) { step ->
+            repository.recordWordAttempt(vocab, isCorrect = true, nowMs = 1_000_000L + (step + 1) * 1_000L)
+        }
+        // Re-enrolling existing item should not overwrite its 4-point VERIFYING_1D progress
         repository.enrollInSrs(vocab)
 
         val updated = db.srsDao().getSrsItemById("v1")!!
-        assertEquals(1, updated.repetition)
-        assertEquals(4, updated.lastQuality)
+        assertEquals(4, updated.points)
+        assertEquals("VERIFYING_1D", updated.state)
+        assertEquals(80, db.lessonDao().getLessonById("l1")!!.vocabLearnedPercent)
     }
 
     @Test
@@ -274,5 +282,129 @@ class RoomPersistenceAndRepositoryTest {
             it.matrixTense in setOf("PAST", "PRESENT", "FUTURE") &&
                 it.matrixForm in setOf("AFFIRMATIVE", "NEGATIVE", "INTERROGATIVE")
         })
+    }
+
+    @Test
+    fun `polyglot v6 schema persists 0-5 word points, due verifying queries, paradigmJson, and ExamSessionEntity`() = runTest {
+        val now = 2_000_000L
+        val unlocked = LessonEntity(
+            id = "l_u",
+            orderIndex = 1,
+            title = "Unlocked",
+            subtitle = "",
+            grammarFocus = "Verbs",
+            isUnlocked = true,
+            vocabLearnedPercent = 60,
+            paradigmJson = """{"pronouns":["ja","ti"]}"""
+        )
+        val locked = LessonEntity(
+            id = "l_l",
+            orderIndex = 2,
+            title = "Locked",
+            subtitle = "",
+            grammarFocus = "Cases",
+            isUnlocked = false
+        )
+        db.lessonDao().insertLessons(listOf(unlocked, locked))
+
+        val loadedUnlocked = db.lessonDao().getLessonById("l_u")!!
+        assertEquals(60, loadedUnlocked.vocabLearnedPercent)
+        assertTrue(loadedUnlocked.paradigmJson.contains("pronouns"))
+
+        val defaultSrs = SrsReviewEntity(
+            id = "s_unseen",
+            itemType = "VOCAB",
+            lessonId = "l_u",
+            prompt = "raditi",
+            answer = "работать"
+        )
+        assertEquals(0, defaultSrs.points)
+        assertEquals(0, defaultSrs.exposures)
+        assertEquals(0, defaultSrs.verificationStage)
+        assertEquals("UNSEEN", defaultSrs.state)
+
+        val dueVerifying = SrsReviewEntity(
+            id = "s_due_v",
+            itemType = "VOCAB",
+            lessonId = "l_u",
+            prompt = "pisati",
+            answer = "писать",
+            points = 4,
+            exposures = 5,
+            verificationStage = 1,
+            state = "VERIFYING_1D",
+            dueAt = now - 500L
+        )
+        val futureVerifying = SrsReviewEntity(
+            id = "s_future_v",
+            itemType = "VOCAB",
+            lessonId = "l_u",
+            prompt = "čitati",
+            answer = "читать",
+            points = 4,
+            exposures = 5,
+            verificationStage = 2,
+            state = "VERIFYING_2D",
+            dueAt = now + 50_000L
+        )
+        val lockedVerifying = SrsReviewEntity(
+            id = "s_locked_v",
+            itemType = "VOCAB",
+            lessonId = "l_l",
+            prompt = "ići",
+            answer = "идти",
+            points = 4,
+            exposures = 5,
+            verificationStage = 1,
+            state = "VERIFYING_1D",
+            dueAt = now - 500L
+        )
+        db.srsDao().insertAll(listOf(defaultSrs, dueVerifying, futureVerifying, lockedVerifying))
+
+        val dueList = db.srsDao().getDueVerifyingItems(now).first()
+        val dueCount = db.srsDao().getDueVerifyingCount(now).first()
+        assertEquals(listOf("s_due_v"), dueList.map { it.id })
+        assertEquals(1, dueCount)
+
+        val exam1 = ExamSessionEntity("ex_1", completedAt = 1000L, totalQuestions = 10, totalCorrect = 8, overallGrade = 4.0f, perLessonGradesJson = """{"l_u":4.0}""")
+        val exam2 = ExamSessionEntity("ex_2", completedAt = 2000L, totalQuestions = 20, totalCorrect = 18, overallGrade = 4.5f, perLessonGradesJson = """{"l_u":4.5}""")
+        db.examDao().insertSession(exam1)
+        db.examDao().insertSession(exam2)
+        val sessions = db.examDao().getAllSessions().first()
+        assertEquals(listOf("ex_2", "ex_1"), sessions.map { it.id })
+        assertEquals("ex_2", db.examDao().getLatestSession()?.id)
+        db.examDao().clearAll()
+        assertTrue(db.examDao().getAllSessions().first().isEmpty())
+    }
+
+    @Test
+    fun `repository importCurriculum resets stats and seeds UNSEEN 0-point srs rows`() = runTest {
+        val result = ImportResult(
+            lessons = listOf(
+                LessonEntity("i1", 1, "L1", "", "F1", isUnlocked = false, masteryScore = 3.5f, isCompleted = true, vocabLearnedPercent = 80),
+                LessonEntity("i2", 2, "L2", "", "F2", isUnlocked = true, masteryScore = 4.5f, isCompleted = true)
+            ),
+            vocabItems = listOf(
+                VocabItemEntity("iv_1", "i1", "радити", "raditi", "работать", "Verb")
+            )
+        )
+        repository.importCurriculum(result)
+        val l1 = db.lessonDao().getLessonById("i1")!!
+        val l2 = db.lessonDao().getLessonById("i2")!!
+        assertTrue(l1.isUnlocked)
+        assertFalse(l1.isCompleted)
+        assertEquals(0f, l1.masteryScore, 0.001f)
+        assertEquals(0, l1.vocabLearnedPercent)
+        assertEquals("AVAILABLE", l1.status)
+
+        assertFalse(l2.isUnlocked)
+        assertFalse(l2.isCompleted)
+        assertEquals("LOCKED", l2.status)
+
+        val seededSrs = db.srsDao().getSrsItemById("iv_1")!!
+        assertEquals(0, seededSrs.points)
+        assertEquals(0, seededSrs.exposures)
+        assertEquals(0, seededSrs.verificationStage)
+        assertEquals("UNSEEN", seededSrs.state)
     }
 }

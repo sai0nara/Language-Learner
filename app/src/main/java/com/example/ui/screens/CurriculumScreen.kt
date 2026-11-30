@@ -7,9 +7,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,9 +23,12 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AssignmentTurnedIn
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.FileDownload
@@ -31,21 +37,32 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,11 +72,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.LessonEntity
+import com.example.data.settings.AccentPalette
+import com.example.data.settings.InputDifficultyMode
+import com.example.data.settings.TrainerSettings
+import com.example.ui.theme.ErrorCoral
 import com.example.ui.theme.SuccessEmerald
 import com.example.ui.viewmodel.LanguageLearnerViewModel
 import java.util.Locale
@@ -69,14 +91,18 @@ fun CurriculumScreen(
     viewModel: LanguageLearnerViewModel,
     onOpenLesson: (LessonEntity) -> Unit,
     onOpenSrsReview: () -> Unit,
-    onOpenImportExport: () -> Unit
+    onOpenImportExport: () -> Unit,
+    onOpenExam: () -> Unit = {},
+    examTabContent: (@Composable () -> Unit)? = null
 ) {
     val context = LocalContext.current
     val lessons by viewModel.allLessons.collectAsStateWithLifecycle()
-    val dueCount by viewModel.dueSrsCount.collectAsStateWithLifecycle()
+    val dueCount by viewModel.dueVerifyingCount.collectAsStateWithLifecycle()
     val isDark by viewModel.isDarkTheme.collectAsStateWithLifecycle()
+    val settings by viewModel.trainerSettings.collectAsStateWithLifecycle()
 
     var selectedTabIndex by remember { mutableIntStateOf(0) }
+    var showSettingsSheet by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -109,10 +135,25 @@ fun CurriculumScreen(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = { showSettingsSheet = true },
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("settings_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = "Настройки тренажера",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
                 // Dark / Light Theme toggle
                 IconButton(
                     onClick = { viewModel.toggleDarkTheme() },
-                    modifier = Modifier.testTag("toggle_theme_button")
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("toggle_theme_button")
                 ) {
                     Icon(
                         imageVector = if (isDark) Icons.Default.LightMode else Icons.Default.DarkMode,
@@ -123,7 +164,7 @@ fun CurriculumScreen(
             }
         }
 
-        // Navigation Tabs (Lessons, Spaced Repetition, Importer)
+        // Navigation Tabs (Lessons, Spaced Repetition, Exam, Importer)
         TabRow(
             selectedTabIndex = selectedTabIndex,
             containerColor = MaterialTheme.colorScheme.surface,
@@ -134,7 +175,7 @@ fun CurriculumScreen(
                 selected = selectedTabIndex == 0,
                 onClick = { selectedTabIndex = 0 },
                 modifier = Modifier.testTag("tab_lessons"),
-                text = { Text("Уроки", fontWeight = FontWeight.SemiBold) },
+                text = { Text("Уроки", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, fontSize = 12.sp) },
                 icon = {
                     Icon(Icons.Default.School, contentDescription = "Список уроков")
                 }
@@ -144,7 +185,7 @@ fun CurriculumScreen(
                 selected = selectedTabIndex == 1,
                 onClick = { selectedTabIndex = 1 },
                 modifier = Modifier.testTag("tab_srs"),
-                text = { Text("Повторение", fontWeight = FontWeight.SemiBold) },
+                text = { Text("Повторение", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, fontSize = 12.sp) },
                 icon = {
                     BadgedBox(
                         badge = {
@@ -163,8 +204,18 @@ fun CurriculumScreen(
             Tab(
                 selected = selectedTabIndex == 2,
                 onClick = { selectedTabIndex = 2 },
+                modifier = Modifier.testTag("tab_exam"),
+                text = { Text("Экзамен", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, fontSize = 12.sp) },
+                icon = {
+                    Icon(Icons.Default.AssignmentTurnedIn, contentDescription = "Экзамен")
+                }
+            )
+
+            Tab(
+                selected = selectedTabIndex == 3,
+                onClick = { selectedTabIndex = 3 },
                 modifier = Modifier.testTag("tab_import"),
-                text = { Text("Импорт", fontWeight = FontWeight.SemiBold) },
+                text = { Text("Импорт", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, fontSize = 12.sp) },
                 icon = {
                     Icon(Icons.Default.FileDownload, contentDescription = "Импорт уроков и словарей")
                 }
@@ -255,9 +306,254 @@ fun CurriculumScreen(
             }
 
             2 -> {
+                if (examTabContent != null) {
+                    examTabContent()
+                } else {
+                    ExamSetupTab(
+                        viewModel = viewModel,
+                        onStartExam = onOpenExam
+                    )
+                }
+            }
+
+            3 -> {
                 QuickImporterTab(onOpenFullImporter = onOpenImportExport)
             }
         }
+    }
+
+    if (showSettingsSheet) {
+        TrainerSettingsSheet(
+            settings = settings,
+            isDarkTheme = isDark,
+            onAutoCheckChange = { viewModel.setAutoCheckEnabled(it) },
+            onAutoAdvanceChange = { viewModel.setAutoAdvanceEnabled(it) },
+            onSpeakWordsChange = { viewModel.setSpeakSelectedWordsEnabled(it) },
+            onSpeakSentenceChange = { viewModel.setSpeakFullSentenceEnabled(it) },
+            onInputModeChange = { viewModel.setInputDifficultyMode(it) },
+            onPaletteChange = { viewModel.setAccentPalette(it) },
+            onDarkThemeChange = { viewModel.setDarkTheme(it) },
+            onResetAllProgress = {
+                viewModel.resetAllLearningProgress()
+                showSettingsSheet = false
+            },
+            onDismiss = { showSettingsSheet = false }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun TrainerSettingsSheet(
+    settings: TrainerSettings,
+    isDarkTheme: Boolean,
+    onAutoCheckChange: (Boolean) -> Unit,
+    onAutoAdvanceChange: (Boolean) -> Unit,
+    onSpeakWordsChange: (Boolean) -> Unit,
+    onSpeakSentenceChange: (Boolean) -> Unit,
+    onInputModeChange: (InputDifficultyMode) -> Unit,
+    onPaletteChange: (AccentPalette) -> Unit,
+    onDarkThemeChange: (Boolean) -> Unit,
+    onResetAllProgress: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var showResetDialog by remember { mutableStateOf(false) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        modifier = Modifier.testTag("trainer_settings_sheet")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Настройки тренажера",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("close_settings_sheet_button")
+                ) {
+                    Text("Готово", fontWeight = FontWeight.Bold)
+                }
+            }
+
+            SettingsSwitchRow(
+                title = "Автоматическая проверка",
+                subtitle = "Проверять сразу после выбора последнего слова",
+                checked = settings.autoCheckEnabled,
+                onCheckedChange = onAutoCheckChange,
+                testTag = "setting_auto_check_switch"
+            )
+
+            SettingsSwitchRow(
+                title = "Автоматический переход",
+                subtitle = "Переходить к следующему заданию без кнопки «Дальше»",
+                checked = settings.autoAdvanceEnabled,
+                onCheckedChange = onAutoAdvanceChange,
+                testTag = "setting_auto_advance_switch"
+            )
+
+            SettingsSwitchRow(
+                title = "Озвучивать нажатые слова",
+                subtitle = "Произносить каждое выбранное слово при сборке",
+                checked = settings.speakSelectedWordsEnabled,
+                onCheckedChange = onSpeakWordsChange,
+                testTag = "setting_speak_words_switch"
+            )
+
+            SettingsSwitchRow(
+                title = "Озвучивать целую фразу",
+                subtitle = "Произносить полную целевую фразу при проверке",
+                checked = settings.speakFullSentenceEnabled,
+                onCheckedChange = onSpeakSentenceChange,
+                testTag = "setting_speak_sentence_switch"
+            )
+
+            SettingsSwitchRow(
+                title = "Тёмная тема",
+                subtitle = "Переключить светлое / тёмное оформление",
+                checked = isDarkTheme,
+                onCheckedChange = onDarkThemeChange,
+                testTag = "setting_dark_theme_switch"
+            )
+
+            HorizontalDivider()
+
+            Text(
+                text = "Режим ввода в предложениях",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                InputDifficultyMode.entries.forEach { mode ->
+                    val label = when (mode) {
+                        InputDifficultyMode.TILES -> "Плитки"
+                        InputDifficultyMode.KEYBOARD -> "Клавиатура"
+                        InputDifficultyMode.SPEECH -> "Голос"
+                    }
+                    FilterChip(
+                        selected = settings.inputDifficultyMode == mode,
+                        onClick = { onInputModeChange(mode) },
+                        label = { Text(label, maxLines = 1) },
+                        modifier = Modifier.testTag("setting_mode_${mode.name}")
+                    )
+                }
+            }
+
+            Text(
+                text = "Цветовая палитра",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AccentPalette.entries.forEach { palette ->
+                    FilterChip(
+                        selected = settings.accentPalette == palette,
+                        onClick = { onPaletteChange(palette) },
+                        label = { Text(palette.displayName, maxLines = 1) },
+                        modifier = Modifier.testTag("setting_palette_${palette.name}")
+                    )
+                }
+            }
+
+            HorizontalDivider()
+
+            OutlinedButton(
+                onClick = { showResetDialog = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("setting_reset_all_progress_button"),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorCoral)
+            ) {
+                Text("Сбросить весь прогресс обучения", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+
+    if (showResetDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetDialog = false },
+            title = { Text("Сбросить весь прогресс?") },
+            text = {
+                Text("Все оценки уроков, баллы слов (0–5) и статистика матрицы 3x3 будут сброшены, но программа останется загруженной.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showResetDialog = false
+                        onResetAllProgress()
+                    },
+                    modifier = Modifier.testTag("confirm_reset_all_progress_button")
+                ) {
+                    Text("Сбросить", color = ErrorCoral, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetDialog = false }) {
+                    Text("Отмена")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.testTag(testTag)
+        )
     }
 }
 
@@ -424,7 +720,7 @@ fun SpacedRepetitionLauncherTab(
         Spacer(modifier = Modifier.height(20.dp))
 
         Text(
-            text = "Интервальное повторение (SM-2)",
+            text = "Повторение слов (1д • 2д • 7д)",
             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.onBackground
         )
@@ -433,9 +729,9 @@ fun SpacedRepetitionLauncherTab(
 
         Text(
             text = if (dueCount > 0)
-                "Карточек готово к повторению сегодня: $dueCount"
+                "Слов готово к проверке сегодня: $dueCount"
             else
-                "Отличная работа! Все слова и грамматические шаблоны повторены на сегодня.",
+                "Отличная работа! Все слова на интервальной проверке (1д • 2д • 7д) ждут своего срока.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp)

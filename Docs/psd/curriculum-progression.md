@@ -1,70 +1,71 @@
 # Curriculum Progression & Mastery Unlocking — Product Specification
 
-> Reactive Room `Flow` streams in `CurriculumRepository` and `LanguageLearnerViewModel` drive `CurriculumScreen` and `LessonDetailScreen`, with 100-answer rolling window pruning in `LessonAnswerDao`.
+> Reactive Room `Flow` streams in `CurriculumRepository` and `SharedPreferences`-backed preferences in `TrainerSettingsRepository` drive the 4-tab `CurriculumScreen`, `TrainerSettingsSheet`, and `LessonDetailScreen`, with strict rolling-100 sentence progression in `LessonAnswerDao`.
 
-Last updated: 2026-11-17
+Last updated: 2026-11-30
 
 ## Overview
 
-Implements `Docs/prd/curriculum-progression.md` using a reactive MVVM architecture where `CurriculumRepository` manages initial 6-lesson data seeding (`orderIndex` `1..6`) and rolling mastery updates, and `LanguageLearnerViewModel` exposes `StateFlow` streams to Compose screens.
+Implements `Docs/prd/curriculum-progression.md` using a reactive MVVM architecture (`AppDatabase` schema v6, `CurriculumRepository`, `TrainerSettingsRepository`, and `LanguageLearnerViewModel`). Sentence practice alone feeds the rolling-100 lesson mastery window; vocabulary drills maintain an isolated `0–5` point mastery meter (`vocabLearnedPercent`) and do not unlock or mutate lesson grades.
 
 ## Architecture
 
-- **Navigation:** `AppNavigation` in `MainActivity.kt` maintains a Compose `mutableStateListOf<Screen>` back stack.
-- **State holder:** `LanguageLearnerViewModel` exposes `allLessons`, `activeLesson`, and `isDarkTheme` (in-memory default `true`).
-- **Persistence:** `LessonDao` (`ORDER BY orderIndex ASC`, `updateGradeStats`, `unlockLessonByOrder`) and `LessonAnswerDao` (`pruneOldAnswers`, `getRecentAnswers`) in `AppDatabase`.
+- **Navigation:** `AppNavigation` in `MainActivity.kt` maintains a Compose `mutableStateListOf<Screen>` back stack across `Curriculum`, `LessonDetail`, `VocabDrill`, `GrammarMatrix`, `SentencePractice`, `SpacedRepetition`, `Exam`, and `ImportExport`.
+- **Settings Persistence:** `TrainerSettingsRepository` persists trainer preferences (`autoCheckEnabled`, `autoAdvanceEnabled`, `inputDifficultyMode`, `speakSelectedWordsEnabled`, `speakFullSentenceEnabled`, `isDarkTheme`, `accentPalette`) in `SharedPreferences` and exposes a `StateFlow<TrainerSettings>`.
+- **Progression Persistence:** `AppDatabase` (v6) houses `LessonDao` and `LessonAnswerDao` to compute rolling-100 sentence grades (`score = (correctCount / 100f) * 5.0f`) and unlock `orderIndex + 1` once `score >= 4.5f`.
 
 ## Data flow
 
-1. On `LanguageLearnerViewModel` initialization, `repository.ensureInitialDataLoaded()` checks if `lessons` is empty and inserts the 6 lessons (`lesson_1`..`lesson_6`, `orderIndex` `1..6`, Lesson 1 `isUnlocked = true`, Lessons 2–6 `isUnlocked = false`), vocabulary, grammar guides, sentences, and SRS rows from `InitialCurriculumData`.
-2. `CurriculumScreen` collects `allLessons`, `dueSrsCount`, and `isDarkTheme` via `collectAsStateWithLifecycle()`.
-3. When a user completes an item in `SentencePracticeScreen` or `VocabDrillScreen`, `viewModel.recordAnswer(lessonId, isCorrect)` calls `CurriculumRepository.recordAnswer(lessonId, isCorrect)`.
-4. `recordAnswer` inserts a `LessonAnswerEntity`, calls `LessonAnswerDao.pruneOldAnswers(lessonId)` (`DELETE FROM lesson_answers WHERE lessonId = :lessonId AND id NOT IN (SELECT id FROM lesson_answers WHERE lessonId = :lessonId ORDER BY timestamp DESC LIMIT 100)`), queries `getRecentAnswers(lessonId, limit = 100)`, recalculates `score = (correctCount.toFloat() / 100f) * 5.0f` and `isCompleted = score >= 4.5f`, updates `LessonEntity` stats via `LessonDao.updateGradeStats`, and calls `LessonDao.unlockLessonByOrder(current.orderIndex + 1)` when `isCompleted` is `true`.
+1. On `LanguageLearnerViewModel` initialization, `CurriculumRepository.ensureInitialDataLoaded()` seeds the built-in 16-lesson curriculum from `InitialCurriculumData` when empty (Lesson 1 `isUnlocked = true`, Lessons 2–16 `isUnlocked = false`).
+2. `CurriculumScreen` renders the 4-tab `TabRow` (`Уроки`, `Повторение`, `Экзамен`, `Импорт`), theme/palette wiring via `LanguageLearnerTheme`, and `TrainerSettingsSheet` (wrapping `FlowRow` input mode and accent palette chips).
+3. `LessonDetailScreen` displays `"Урок ${lesson.orderIndex}"`, rolling mastery score, `vocab_learned_badge` (`vocabLearnedPercent%`), module launch rows (`SentencePractice`, `VocabDrill`, `GrammarMatrix`, and `Произношение`), and per-lesson reset (`resetLessonProgress`).
+4. On sentence completion, `CurriculumRepository.recordSentenceAnswer` inserts into `lesson_answers`, prunes via `LessonAnswerDao.pruneOldAnswers` (top 100 by timestamp), updates `LessonEntity`, and unlocks `orderIndex + 1` when `score >= 4.5f`. Vocabulary drills skip `lesson_answers` and update `vocabLearnedPercent` independently via `recalculateVocabLearnedPercent`.
+5. Global reset (`resetAllLearningProgress`) and single-lesson reset (`resetLessonProgress`) clear progress and SRS counters without deleting curriculum content.
 
 ## Components
 
 | Component | File | Responsibility |
 |---|---|---|
-| `MainActivity` / `AppNavigation` | `app/src/main/java/com/example/MainActivity.kt` | Hosts Compose content, theme state (`LanguageLearnerTheme(darkTheme = isDark)`), and screen back stack. |
-| `LanguageLearnerViewModel` | `app/src/main/java/com/example/ui/viewmodel/LanguageLearnerViewModel.kt` | Holds in-memory `isDarkTheme = true` `MutableStateFlow`, exposes `allLessons`, and triggers `recordAnswer`. |
-| `CurriculumScreen` | `app/src/main/java/com/example/ui/screens/CurriculumScreen.kt` | Displays lessons tab, SRS tab, import tab, floating `"Продолжить: ${active.title}"` button, locked-lesson toast, and theme toggle. |
-| `LessonDetailScreen` | `app/src/main/java/com/example/ui/screens/LessonDetailScreen.kt` | Displays `"Lesson ${lesson.orderIndex}"` header, lesson progress, and launches sentence practice, vocab drills, or grammar matrix. |
-| `LessonDao` & `LessonAnswerDao` | `app/src/main/java/com/example/data/local/LessonDao.kt` | Queries/updates lessons (`updateGradeStats`, `unlockLessonByOrder`) and prunes rolling 100-answer history. |
+| `MainActivity` / `AppNavigation` | `app/src/main/java/com/example/MainActivity.kt` | Hosts theme/palette state and the Compose screen back stack (`Screen.*`). |
+| `LanguageLearnerViewModel` | `app/src/main/java/com/example/ui/viewmodel/LanguageLearnerViewModel.kt` | Exposes `allLessons`, `trainerSettings`, `isDarkTheme`, reset actions, and lesson observer management. |
+| `TrainerSettingsRepository` | `app/src/main/java/com/example/data/settings/TrainerSettingsRepository.kt` | Persists trainer toggles, `InputDifficultyMode`, `AccentPalette`, and dark theme in `SharedPreferences`. |
+| `CurriculumScreen` | `app/src/main/java/com/example/ui/screens/CurriculumScreen.kt` | Renders the 4-tab dashboard, lesson stream, resume FAB, and `TrainerSettingsSheet` modal sheet. |
+| `LessonDetailScreen` | `app/src/main/java/com/example/ui/screens/LessonDetailScreen.kt` | Renders lesson mastery card, `vocabLearnedPercent%` badge, matrix heatmap, module rows, and per-lesson reset dialog. |
+| `CurriculumRepository` | `app/src/main/java/com/example/data/repository/CurriculumRepository.kt` | Enforces sentence-only rolling-100 progression, vocab isolation, unlocking, and reset operations. |
+| `LessonDao` / `LessonAnswerDao` | `app/src/main/java/com/example/data/local/LessonDao.kt` | Queries/updates lessons, prunes 100-answer history, and resets lesson/global progress. |
 
 ## Edge cases & failure handling
 
 | Failure mode | Expected behaviour |
 |---|---|
-| App launched multiple times after initial seed | `ensureInitialDataLoaded` checks `existing.isEmpty()` before inserting, preventing duplicate rows. |
-| Answer count exceeds 100 for a lesson (including equal timestamps) | `LessonAnswerDao.pruneOldAnswers` retains 100 rows using `ORDER BY timestamp DESC LIMIT 100` (equal timestamps break ties via SQLite internal rowid/id scan order). |
-| Final lesson (`orderIndex = 6` or max `orderIndex`) reaches `score >= 4.5f` | `updateGradeStats` marks the final lesson `isCompleted = true`, and `unlockLessonByOrder(current.orderIndex + 1)` executes safely as a 0-row SQL `UPDATE` no-op. |
-| Subsequent wrong answers drop a mastered lesson below `4.5f` | `updateGradeStats` sets `isCompleted = false` on that lesson (`Mastered` → `Unlocked`), while any previously unlocked `orderIndex + 1` lesson remains `isUnlocked = true`. |
-| Tapping a locked lesson card (`!lesson.isUnlocked`) | `CurriculumScreen` blocks navigation and displays `Toast.makeText(context, "Урок заблокирован. Наберите оценку 4.5 (90/100) в Уроке ${lesson.orderIndex - 1}", Toast.LENGTH_SHORT)`. |
-| App process restart after toggling theme | `isDarkTheme` (`true` / Dark) is an in-memory `MutableStateFlow` and resets to its default on cold start. |
-| Schema version bump (`AppDatabase` v3 → v4) | While the app is unreleased, `AppDatabase` uses `fallbackToDestructiveMigration()` on version bumps to re-seed Latin-only initial curriculum data cleanly. |
-| Imported lessons (`CurriculumRepository.importCurriculum`) | Uses 1-based `orderIndex` (`1..L`, `99`, or `100`), forces `idx == 0` in the imported batch to `isUnlocked = true` (`idx > 0` `isUnlocked = false`, `masteryScore = 0f`), and upserts via `OnConflictStrategy.REPLACE` (cascading delete of `lesson_answers` only for replaced `lessonId`s). |
+| Vocabulary drills answered correctly/incorrectly | `vocabLearnedPercent` updates, but `lesson_answers` and rolling sentence `masteryScore` are never modified. |
+| Locked lesson card tapped | Navigation is blocked and an explanatory `Toast` instructs the learner to score `4.5` in the prior lesson. |
+| Narrow screen width (`<= 320dp`) in `TrainerSettingsSheet` | Input mode and `AccentPalette` `FilterChip` groups wrap across rows via `FlowRow` without clipping chip labels. |
+| Reset lesson or global progress confirmed | Progress counters, rolling windows, and SRS states reset to defaults while curriculum rows remain intact (`Lesson 1` unlocked, `2..N` locked on global reset). |
 
 ## Dependencies
 
-- Jetpack Compose Material 3 (`androidx.compose.material3`).
-- Room (`androidx.room`) and Kotlin Coroutines `StateFlow`.
+- Jetpack Compose Material 3 (`ModalBottomSheet`, `FlowRow`, `TabRow`).
+- Room (`AppDatabase` v6) and Android `SharedPreferences`.
 
 ## Cross-references
 
 - `Docs/prd/curriculum-progression.md` — the requirements this specification implements.
 - `Docs/tests/curriculum-progression.md` — the test cases that verify this design.
-- `Docs/psd/curriculum-import.md` — specification for imported lesson persistence.
+- `Docs/psd/curriculum-import.md` — imported lesson initialization.
 - [[overview]] — high-level MVVM architecture.
 
 ## Sources
 
 - `app/src/main/java/com/example/MainActivity.kt` — `Screen` sealed interface and `AppNavigation`.
-- `app/src/main/java/com/example/ui/viewmodel/LanguageLearnerViewModel.kt` — `isDarkTheme`, `selectLesson`, and `recordAnswer`.
-- `app/src/main/java/com/example/ui/screens/CurriculumScreen.kt` — curriculum tabs and lesson cards.
-- `app/src/main/java/com/example/ui/screens/LessonDetailScreen.kt` — lesson detail module rows.
-- `app/src/main/java/com/example/data/local/LessonDao.kt` — lesson queries and grade updates.
-- `app/src/main/java/com/example/data/local/LessonAnswerDao.kt` — 100-answer window queries and pruning.
-- `app/src/main/java/com/example/data/repository/CurriculumRepository.kt` — `ensureInitialDataLoaded` and `recordAnswer`.
-- `app/src/main/java/com/example/data/initial/InitialCurriculumData.kt` — 6-lesson offline seed data.
+- `app/src/main/java/com/example/ui/viewmodel/LanguageLearnerViewModel.kt` — ViewModel state flows, settings mutations, and reset actions.
+- `app/src/main/java/com/example/data/settings/TrainerSettingsRepository.kt` — `SharedPreferences`-backed settings store.
+- `app/src/main/java/com/example/ui/screens/CurriculumScreen.kt` — 4-tab dashboard and `TrainerSettingsSheet`.
+- `app/src/main/java/com/example/ui/screens/LessonDetailScreen.kt` — lesson detail screen with `vocabLearnedPercent` badge, pronunciation shortcut, and lesson reset.
+- `app/src/main/java/com/example/data/local/AppDatabase.kt` — Room v6 schema definition.
+- `app/src/main/java/com/example/data/local/LessonDao.kt` — lesson queries, grade updates, and resets.
+- `app/src/main/java/com/example/data/local/LessonAnswerDao.kt` — rolling 100-answer pruning.
+- `app/src/main/java/com/example/data/repository/CurriculumRepository.kt` — `ensureInitialDataLoaded`, progression gates, and reset transactions.
+- `app/src/main/java/com/example/data/initial/InitialCurriculumData.kt` — 16-lesson curriculum seed data.
 - `Docs/prd/curriculum-progression.md` — requirements this specification implements.
 - `Docs/tests/curriculum-progression.md` — test cases.

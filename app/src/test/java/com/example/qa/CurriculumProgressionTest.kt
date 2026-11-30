@@ -510,4 +510,124 @@ class CurriculumProgressionTest {
         // Assert
         assertEquals(100, db.lessonAnswerDao().getTotalAnswersCount("lesson_1"))
     }
+
+    @Test
+    fun `TC-022 20 consecutive correct answers yields 1_0f and does not early-unlock lesson 2`() = runTest {
+        // Arrange
+        seedTwoSequentialLessons()
+
+        // Act
+        var score = 0f
+        repeat(20) {
+            score = repository.recordSentenceAnswer("lesson_1", isCorrect = true, isAssisted = false)
+        }
+        repository.evaluateTwoTierGates("lesson_1")
+
+        // Assert
+        assertEquals(1.0f, score, 0.001f)
+        val l1 = db.lessonDao().getLessonById("lesson_1")!!
+        val l2 = db.lessonDao().getLessonById("lesson_2")!!
+        assertFalse(l1.isCompleted)
+        assertFalse(l2.isUnlocked)
+    }
+
+    @Test
+    fun `TC-023 assisted sentence attempt records false in lesson_answers and grants 0 credit`() = runTest {
+        // Arrange
+        seedTwoSequentialLessons()
+        seedAnswers("lesson_1", correctCount = 89, incorrectCount = 10)
+
+        // Act
+        val score = repository.recordSentenceAnswer("lesson_1", isCorrect = true, isAssisted = true)
+
+        // Assert
+        assertEquals(4.45f, score, 0.001f)
+        assertFalse(db.lessonDao().getLessonById("lesson_1")!!.isCompleted)
+        assertFalse(db.lessonDao().getLessonById("lesson_2")!!.isUnlocked)
+    }
+
+    @Test
+    fun `TC-024 sliding window decay reverts lesson 1 isCompleted while preserving lesson 2 unlock`() = runTest {
+        // Arrange
+        seedTwoSequentialLessons()
+        seedAnswers("lesson_1", correctCount = 90, incorrectCount = 10, oldestIsCorrect = true)
+        repository.recordSentenceAnswer("lesson_1", isCorrect = true)
+        assertTrue(db.lessonDao().getLessonById("lesson_1")!!.isCompleted)
+        assertTrue(db.lessonDao().getLessonById("lesson_2")!!.isUnlocked)
+
+        // Act - push out oldest correct answers with wrong answers
+        var latestScore = 4.5f
+        repeat(5) {
+            latestScore = repository.recordSentenceAnswer("lesson_1", isCorrect = false)
+        }
+
+        // Assert
+        assertTrue(latestScore < 4.5f)
+        assertFalse(db.lessonDao().getLessonById("lesson_1")!!.isCompleted)
+        assertTrue(db.lessonDao().getLessonById("lesson_2")!!.isUnlocked)
+    }
+
+    @Test
+    fun `TC-025 vocab drills are isolated from lesson_answers and compute vocabLearnedPercent`() = runTest {
+        // Arrange
+        val singletonDb = AppDatabase.getInstance(app as Context)
+        val lesson1 = singletonDb.lessonDao().getLessonById("lesson_1")!!
+        val vocab1 = singletonDb.vocabDao().getVocabForLessonSync("lesson_1").first()
+        val initialAnswers = singletonDb.lessonAnswerDao().getTotalAnswersCount("lesson_1")
+
+        // Act
+        viewModel.recordWordAttempt(vocab = vocab1, isCorrect = true)
+        // Wait for viewModelScope coroutine to finish before asserting and updating points
+        val deadline = System.currentTimeMillis() + 3_000L
+        while (System.currentTimeMillis() < deadline) {
+            if (singletonDb.srsDao().getSrsItemById(vocab1.id)?.lastReviewedAt != null) break
+            kotlinx.coroutines.delay(25)
+        }
+        singletonDb.srsDao().insertOrUpdate(
+            singletonDb.srsDao().getSrsItemById(vocab1.id)!!.copy(points = 5, state = "LEARNED")
+        )
+        val percent = CurriculumRepository(singletonDb).refreshLessonVocabProgress(lesson1.id)
+
+        // Assert
+        assertEquals(initialAnswers, singletonDb.lessonAnswerDao().getTotalAnswersCount("lesson_1"))
+        assertEquals(0f, singletonDb.lessonDao().getLessonById("lesson_1")!!.masteryScore, 0.001f)
+        val vocabCount = singletonDb.vocabDao().getVocabForLessonSync("lesson_1").size
+        val expectedPercent = kotlin.math.round((5.0 / (vocabCount * 5.0)) * 100.0).toInt()
+        assertEquals(expectedPercent, percent)
+        assertEquals(expectedPercent, singletonDb.lessonDao().getLessonById("lesson_1")!!.vocabLearnedPercent)
+    }
+
+    @Test
+    fun `TC-026 resetLessonProgress and resetAllLearningProgress reset stats safely`() = runTest {
+        // Arrange
+        seedTwoSequentialLessons(l1Unlocked = true, l2Unlocked = true)
+        seedAnswers("lesson_1", correctCount = 92, incorrectCount = 8)
+        repository.recordSentenceAnswer("lesson_1", isCorrect = true)
+        db.vocabDao().insertVocabItems(
+            listOf(com.example.data.model.VocabItemEntity("v_res", "lesson_1", "радити", "raditi", "работать", "Verb"))
+        )
+        db.srsDao().insertOrUpdate(
+            com.example.data.model.SrsReviewEntity("v_res", "VOCAB", "lesson_1", "радити", "работать", points = 4, state = "VERIFYING_1D")
+        )
+
+        // Act 1 - per-lesson reset preserves lesson 2 unlock
+        repository.resetLessonProgress("lesson_1")
+        val l1After = db.lessonDao().getLessonById("lesson_1")!!
+        val l2After = db.lessonDao().getLessonById("lesson_2")!!
+        assertEquals(0f, l1After.masteryScore, 0.001f)
+        assertEquals(0, l1After.correctAnswersInLast100)
+        assertFalse(l1After.isCompleted)
+        assertEquals("{}", l1After.matrixStatsJson)
+        assertTrue(l2After.isUnlocked)
+
+        // Act 2 - full-course reset locks lesson 2 and resets word points to 0 UNSEEN
+        repository.resetAllLearningProgress()
+        val l1Full = db.lessonDao().getLessonById("lesson_1")!!
+        val l2Full = db.lessonDao().getLessonById("lesson_2")!!
+        val srsFull = db.srsDao().getSrsItemById("v_res")!!
+        assertTrue(l1Full.isUnlocked)
+        assertFalse(l2Full.isUnlocked)
+        assertEquals(0, srsFull.points)
+        assertEquals("UNSEEN", srsFull.state)
+    }
 }

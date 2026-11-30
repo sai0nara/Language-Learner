@@ -10,7 +10,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import org.robolectric.shadows.ShadowDialog
+import org.robolectric.shadows.ShadowLooper
 
 /**
  * Page Object encapsulating Compose UI selectors, actions, and assertions
@@ -28,6 +31,23 @@ class SentencePracticePage(private val composeRule: ComposeContentTestRule) {
 
     fun tapCheckAnswer(): SentencePracticePage = apply {
         composeRule.onNodeWithTag("check_answer_button").performClick()
+    }
+
+    fun tapUndoLastWord(): SentencePracticePage = apply {
+        composeRule.onNodeWithTag("undo_last_word_button").performClick()
+        composeRule.waitForIdle()
+    }
+
+    fun tapNextSentence(): SentencePracticePage = apply {
+        composeRule.onNodeWithTag("next_sentence_button").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        ShadowLooper.idleMainLooper()
+        composeRule.waitForIdle()
+    }
+
+    fun enterKeyboardAnswer(text: String): SentencePracticePage = apply {
+        composeRule.onNodeWithTag("keyboard_answer_input").performTextInput(text)
+        composeRule.waitForIdle()
     }
 
     fun tapHintButton(): SentencePracticePage = apply {
@@ -57,7 +77,38 @@ class SentencePracticePage(private val composeRule: ComposeContentTestRule) {
 
     fun advanceAutoAdvanceDelay(millis: Long = 1300L): SentencePracticePage = apply {
         composeRule.mainClock.advanceTimeBy(millis)
+        ShadowLooper.idleMainLooper()
         composeRule.waitForIdle()
+    }
+
+    fun advanceFrame(): SentencePracticePage = apply {
+        composeRule.mainClock.advanceTimeByFrame()
+        ShadowLooper.idleMainLooper()
+        composeRule.waitForIdle()
+    }
+
+    fun assertUndoEnabled(): SentencePracticePage = apply {
+        composeRule.onNodeWithTag("undo_last_word_button").assertIsDisplayed().assertIsEnabled()
+    }
+
+    fun assertUndoDisabled(): SentencePracticePage = apply {
+        composeRule.onNodeWithTag("undo_last_word_button").assertIsDisplayed().assertIsNotEnabled()
+    }
+
+    fun assertNextButtonDisplayed(): SentencePracticePage = apply {
+        composeRule.onNodeWithTag("next_sentence_button").assertIsDisplayed().assertIsEnabled()
+    }
+
+    fun assertKeyboardInputDisplayed(): SentencePracticePage = apply {
+        composeRule.onNodeWithTag("keyboard_answer_input").assertIsDisplayed()
+    }
+
+    fun assertTilePoolAbsent(): SentencePracticePage = apply {
+        composeRule.onNodeWithTag("tile_pool").assertDoesNotExist()
+    }
+
+    fun assertQuickHintSheetDisplayed(): SentencePracticePage = apply {
+        composeRule.onNodeWithTag("grammar_quick_hint_sheet").assertIsDisplayed()
     }
 
     fun assertSourceSentenceDisplayed(text: String): SentencePracticePage = apply {

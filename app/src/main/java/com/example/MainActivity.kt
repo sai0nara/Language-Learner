@@ -15,7 +15,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.LessonEntity
+import com.example.data.settings.InputDifficultyMode
 import com.example.ui.screens.CurriculumScreen
+import com.example.ui.screens.ExamScreen
 import com.example.ui.screens.GrammarMatrixScreen
 import com.example.ui.screens.ImportExportScreen
 import com.example.ui.screens.LessonDetailScreen
@@ -32,6 +34,7 @@ sealed interface Screen {
     data class GrammarMatrix(val lesson: LessonEntity) : Screen
     data class SentencePractice(val lesson: LessonEntity) : Screen
     data object SpacedRepetition : Screen
+    data object Exam : Screen
     data object ImportExport : Screen
 }
 
@@ -44,8 +47,12 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val isDark by viewModel.isDarkTheme.collectAsStateWithLifecycle()
+            val settings by viewModel.trainerSettings.collectAsStateWithLifecycle()
 
-            LanguageLearnerTheme(darkTheme = isDark) {
+            LanguageLearnerTheme(
+                darkTheme = isDark,
+                accentPalette = settings.accentPalette
+            ) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     AppNavigation(viewModel = viewModel)
                 }
@@ -57,7 +64,11 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AppNavigation(viewModel: LanguageLearnerViewModel) {
     val backStack = remember { mutableStateListOf<Screen>(Screen.Curriculum) }
+    val allLessons by viewModel.allLessons.collectAsStateWithLifecycle()
     val currentScreen = backStack.lastOrNull() ?: Screen.Curriculum
+
+    fun liveLesson(fallback: LessonEntity): LessonEntity =
+        allLessons.firstOrNull { it.id == fallback.id } ?: fallback
 
     fun navigateTo(screen: Screen) {
         backStack.add(screen)
@@ -81,28 +92,40 @@ fun AppNavigation(viewModel: LanguageLearnerViewModel) {
                 },
                 onOpenImportExport = {
                     navigateTo(Screen.ImportExport)
+                },
+                onOpenExam = {
+                    navigateTo(Screen.Exam)
                 }
             )
         }
 
         is Screen.LessonDetail -> {
             BackHandler { navigateBack() }
+            val currentLesson = liveLesson(screen.lesson)
             LessonDetailScreen(
-                lesson = screen.lesson,
+                lesson = currentLesson,
                 onBack = { navigateBack() },
                 onOpenSentencePractice = {
                     viewModel.clearWeakCellFilter()
-                    navigateTo(Screen.SentencePractice(screen.lesson))
+                    navigateTo(Screen.SentencePractice(currentLesson))
                 },
                 onDrillWeakCells = { weakCoords ->
                     viewModel.setWeakCellFilter(weakCoords)
-                    navigateTo(Screen.SentencePractice(screen.lesson))
+                    navigateTo(Screen.SentencePractice(currentLesson))
                 },
                 onOpenVocabDrill = {
-                    navigateTo(Screen.VocabDrill(screen.lesson))
+                    navigateTo(Screen.VocabDrill(currentLesson))
                 },
                 onOpenGrammarMatrix = {
-                    navigateTo(Screen.GrammarMatrix(screen.lesson))
+                    navigateTo(Screen.GrammarMatrix(currentLesson))
+                },
+                onOpenPronunciation = {
+                    viewModel.setInputDifficultyMode(InputDifficultyMode.SPEECH)
+                    viewModel.clearWeakCellFilter()
+                    navigateTo(Screen.SentencePractice(currentLesson))
+                },
+                onResetLessonProgress = {
+                    viewModel.resetLessonProgress(currentLesson.id)
                 }
             )
         }
@@ -145,6 +168,19 @@ fun AppNavigation(viewModel: LanguageLearnerViewModel) {
             SpacedRepetitionScreen(
                 viewModel = viewModel,
                 onBack = { navigateBack() }
+            )
+        }
+
+        is Screen.Exam -> {
+            ExamScreen(
+                viewModel = viewModel,
+                onBack = { navigateBack() },
+                onRemediateLesson = { lesson ->
+                    viewModel.selectLesson(lesson)
+                    viewModel.clearWeakCellFilter()
+                    navigateBack()
+                    navigateTo(Screen.SentencePractice(lesson))
+                }
             )
         }
 

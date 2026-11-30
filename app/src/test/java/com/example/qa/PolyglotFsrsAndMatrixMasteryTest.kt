@@ -19,7 +19,6 @@ import com.example.data.model.SentenceEntity
 import com.example.data.model.SrsReviewEntity
 import com.example.data.model.VocabItemEntity
 import com.example.data.repository.CurriculumRepository
-import com.example.srs.ReviewGrade
 import com.example.ui.screens.LessonDetailScreen
 import com.example.ui.screens.SentencePracticeScreen
 import com.example.ui.theme.LanguageLearnerTheme
@@ -73,69 +72,58 @@ class PolyglotFsrsAndMatrixMasteryTest {
     }
 
     @Test
-    fun `first-attempt scoring guard prevents same-session retest from inflating FSRS stability`() = runBlocking {
+    fun `word card peek or mistake penalizes 2 points and rolls back verifying state to LEARNING`() = runBlocking {
         val lesson = LessonEntity("l1", 1, "L1", "Sub", "Focus", isUnlocked = true)
+        val vocab = VocabItemEntity("v1", "l1", "радити", "raditi", "работать", "Verb")
         db.lessonDao().insertLesson(lesson)
+        db.vocabDao().insertVocabItems(listOf(vocab))
 
-        // First attempt: AGAIN -> RELEARNING, stability = 0.5f, lapses = 1 (or 0 if NEW, resets stability)
-        repository.recordImplicitSrsAttempt(
-            itemId = "v1",
-            itemType = "VOCAB",
-            lessonId = "l1",
-            prompt = "радити",
-            answer = "работать",
-            rating = ReviewGrade.AGAIN,
-            isFirstAttemptInSession = true,
-            nowMs = 1_000_000L
-        )
-        val afterFirst = db.srsDao().getSrsItemById("v1")!!
-        assertEquals("RELEARNING", afterFirst.state)
-        assertEquals(0.5f, afterFirst.stability, 0.001f)
+        repository.markWordIntroduced(vocab, nowMs = 1_000_000L)
+        repeat(4) { step ->
+            repository.recordWordAttempt(vocab, isCorrect = true, nowMs = 1_000_000L + step * 1_000L)
+        }
+        val verifying = db.srsDao().getSrsItemById("v1")!!
+        assertEquals("VERIFYING_1D", verifying.state)
+        assertEquals(4, verifying.points)
 
-        // Same-session retest: EASY -> ignored by First-Attempt Scoring Guard
-        repository.recordImplicitSrsAttempt(
-            itemId = "v1",
-            itemType = "VOCAB",
-            lessonId = "l1",
-            prompt = "радити",
-            answer = "работать",
-            rating = ReviewGrade.EASY,
-            isFirstAttemptInSession = false,
-            nowMs = 1_005_000L
-        )
-        val afterRetest = db.srsDao().getSrsItemById("v1")!!
-        assertEquals("RELEARNING", afterRetest.state)
-        assertEquals(0.5f, afterRetest.stability, 0.001f)
-        assertEquals(afterFirst.nextReviewTimestamp, afterRetest.nextReviewTimestamp)
+        // Mistake during verification drops 4 -> 2 and resets to LEARNING
+        repository.recordWordAttempt(vocab, isCorrect = false, nowMs = 90_000_000L)
+        val afterMistake = db.srsDao().getSrsItemById("v1")!!
+        assertEquals("LEARNING", afterMistake.state)
+        assertEquals(2, afterMistake.points)
+        assertEquals(0, afterMistake.verificationStage)
     }
 
     @Test
-    fun `two-tier gates unlock next lesson at 70 percent and require all 4 conditions for MASTERED`() = runBlocking {
+    fun `classic polyglot 4_5 gate keeps next lesson locked at 70 percent and unlocks at 90 of 100`() = runBlocking {
         val l1 = LessonEntity("l1", 1, "L1", "Sub", "Focus", isUnlocked = true)
         val l2 = LessonEntity("l2", 2, "L2", "Sub", "Focus", isUnlocked = false)
         db.lessonDao().insertLessons(listOf(l1, l2))
-        db.vocabDao().insertVocabItems(listOf(VocabItemEntity("v1", "l1", "радити", "raditi", "работать", "Verb")))
-        db.srsDao().insertOrUpdate(
-            SrsReviewEntity("v1", "VOCAB", "l1", "радити", "работать", state = "REVIEW", stability = 4.0f)
-        )
-        // 7 correct, 3 wrong -> 70% practiceScore -> unlocks L2, but matrix incomplete so NOT MASTERED
+        // 7 correct, 3 wrong -> 70% accuracy, 0.35 / 5.0 -> must NOT unlock L2
         repeat(7) { db.lessonAnswerDao().insertAnswer(LessonAnswerEntity(lessonId = "l1", isCorrect = true)) }
         repeat(3) { db.lessonAnswerDao().insertAnswer(LessonAnswerEntity(lessonId = "l1", isCorrect = false)) }
 
         repository.evaluateTwoTierGates("l1")
-        assertTrue(db.lessonDao().getLessonById("l2")!!.isUnlocked)
+        assertFalse(db.lessonDao().getLessonById("l2")!!.isUnlocked)
         assertFalse(db.lessonDao().getLessonById("l1")!!.isCompleted)
         assertEquals("IN_PROGRESS", db.lessonDao().getLessonById("l1")!!.status)
 
-        // Complete all 9 matrix cells with >= 3 attempts, >= 80% accuracy, <= 12000ms latency
+        // Complete all 9 matrix cells with >= 3 attempts (diagnostic only, does not unlock or master without 90/100)
         for (coord in CurriculumRepository.ALL_MATRIX_COORDS) {
             repeat(3) {
                 repository.recordMatrixCellAttempt("l1", coord, isCorrect = true, latencyMs = 4_500L)
             }
         }
+        assertFalse(db.lessonDao().getLessonById("l1")!!.isCompleted)
+
+        // Reach 90 correct answers -> 4.5 / 5.0 -> completes L1 and unlocks L2
+        repeat(83) {
+            repository.recordSentenceAnswer("l1", isCorrect = true)
+        }
         val masteredL1 = db.lessonDao().getLessonById("l1")!!
         assertTrue(masteredL1.isCompleted)
         assertEquals("MASTERED", masteredL1.status)
+        assertTrue(db.lessonDao().getLessonById("l2")!!.isUnlocked)
     }
 
     @Test
@@ -232,57 +220,57 @@ class PolyglotFsrsAndMatrixMasteryTest {
     }
 
     @Test
-    fun `unlock gate requires MIN_PRACTICE_SAMPLE before unlocking next lesson at 70 percent`() = runBlocking {
+    fun `unlock gate requires 90 correct answers even when 5 sample accuracy is 80 percent`() = runBlocking {
         val l1 = LessonEntity("l1_min", 1, "L1", "Sub", "Focus", isUnlocked = true)
         val l2 = LessonEntity("l2_min", 2, "L2", "Sub", "Focus", isUnlocked = false)
         db.lessonDao().insertLessons(listOf(l1, l2))
 
-        // 1 correct answer -> 100% accuracy but below MIN_PRACTICE_SAMPLE (5) -> must NOT unlock L2
-        db.lessonAnswerDao().insertAnswer(LessonAnswerEntity(lessonId = "l1_min", isCorrect = true))
+        // 5 answers (4 correct, 1 wrong -> 80% sample accuracy, 0.2 / 5.0) -> must NOT unlock L2
+        repeat(4) { db.lessonAnswerDao().insertAnswer(LessonAnswerEntity(lessonId = "l1_min", isCorrect = true)) }
+        db.lessonAnswerDao().insertAnswer(LessonAnswerEntity(lessonId = "l1_min", isCorrect = false))
         repository.evaluateTwoTierGates("l1_min")
         assertFalse(db.lessonDao().getLessonById("l2_min")!!.isUnlocked)
 
-        // 4 more answers (3 correct, 1 wrong -> 4/5 = 80% >= 70% with sample == 5) -> unlocks L2
-        repeat(3) { db.lessonAnswerDao().insertAnswer(LessonAnswerEntity(lessonId = "l1_min", isCorrect = true)) }
-        db.lessonAnswerDao().insertAnswer(LessonAnswerEntity(lessonId = "l1_min", isCorrect = false))
-        repository.evaluateTwoTierGates("l1_min")
+        // 86 more correct answers -> 90/100 = 4.5 -> unlocks L2
+        repeat(86) { repository.recordSentenceAnswer("l1_min", isCorrect = true) }
         assertTrue(db.lessonDao().getLessonById("l2_min")!!.isUnlocked)
     }
 
     @Test
-    fun `daily blended queue never exceeds 70 percent overdue even when active lesson has fewer than 6 items`() {
+    fun `active vocab batch caps at 15 items and prioritizes due verifying items oldest first`() {
         val now = 1_000_000_000L
-        val overdue = (1..20).map { i ->
+        val dueVerifying = (1..5).map { i ->
             SrsReviewEntity(
-                id = "o_$i",
+                id = "ver_$i",
                 itemType = "VOCAB",
                 lessonId = "lesson_1",
                 prompt = "p$i",
                 answer = "a$i",
-                state = "REVIEW",
-                stability = i.toFloat(),
-                lastReviewedAt = now - 86_400_000L,
-                nextReviewTimestamp = now - 1_000L
+                state = com.example.srs.SpacedRepetitionAlgorithm.STATE_VERIFYING_1D,
+                points = 4,
+                verificationStage = 1,
+                dueAt = now - (10 - i) * 1_000L
             )
         }
-        val activeOnly2 = (1..2).map { i ->
+        val unseen = (1..20).map { i ->
             SrsReviewEntity(
-                id = "a_$i",
+                id = "unseen_$i",
                 itemType = "VOCAB",
-                lessonId = "lesson_2",
-                prompt = "ap$i",
-                answer = "aa$i",
-                state = "NEW",
-                nextReviewTimestamp = now + 86_400_000L
+                lessonId = "lesson_1",
+                prompt = "up$i",
+                answer = "ua$i",
+                state = com.example.srs.SpacedRepetitionAlgorithm.STATE_UNSEEN,
+                points = 0,
+                dueAt = now
             )
         }
-        val queue = com.example.srs.SpacedRepetitionAlgorithm.buildDailyBlendedQueue(
-            overdueItems = overdue,
-            activeLessonItems = activeOnly2,
-            reviewedTodayCount = 0,
+        val batch = com.example.srs.SpacedRepetitionAlgorithm.selectActiveVocabBatch(
+            items = unseen + dueVerifying,
             nowMs = now
         )
-        assertTrue(queue.count { it.id.startsWith("o_") } <= 14)
-        assertEquals(2, queue.count { it.id.startsWith("a_") })
+        assertEquals(15, batch.size)
+        assertEquals("ver_1", batch.first().id)
+        assertEquals(5, batch.count { it.id.startsWith("ver_") })
+        assertEquals(10, batch.count { it.id.startsWith("unseen_") })
     }
 }

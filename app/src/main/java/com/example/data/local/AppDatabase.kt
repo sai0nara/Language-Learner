@@ -5,6 +5,7 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import com.example.data.model.ExamSessionEntity
 import com.example.data.model.GrammarGuideEntity
 import com.example.data.model.LessonAnswerEntity
 import com.example.data.model.LessonEntity
@@ -19,9 +20,10 @@ import com.example.data.model.VocabItemEntity
         VocabItemEntity::class,
         GrammarGuideEntity::class,
         SentenceEntity::class,
-        SrsReviewEntity::class
+        SrsReviewEntity::class,
+        ExamSessionEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -32,6 +34,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun grammarDao(): GrammarDao
     abstract fun sentenceDao(): SentenceDao
     abstract fun srsDao(): SrsDao
+    abstract fun examDao(): ExamDao
 
     companion object {
         @Volatile

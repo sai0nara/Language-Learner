@@ -1,5 +1,6 @@
 package com.example.data.initial
 
+import com.example.data.generator.LessonParadigmGenerator
 import com.example.data.model.ConjugationCell
 import com.example.data.model.ConjugationMatrixData
 import com.example.data.model.GrammarGuideEntity
@@ -26,7 +27,8 @@ object InitialCurriculumData {
             correctAnswersInLast100 = 0,
             totalAnswersInLast100 = 0,
             vocabCount = 10,
-            sentenceCount = 9
+            sentenceCount = 9,
+            paradigmJson = LessonParadigmGenerator.builtInSpecJson("lesson_1")
         ),
         LessonEntity(
             id = "lesson_2",
@@ -41,7 +43,8 @@ object InitialCurriculumData {
             correctAnswersInLast100 = 0,
             totalAnswersInLast100 = 0,
             vocabCount = 10,
-            sentenceCount = 9
+            sentenceCount = 9,
+            paradigmJson = LessonParadigmGenerator.builtInSpecJson("lesson_2")
         ),
         LessonEntity(
             id = "lesson_3",
@@ -56,7 +59,8 @@ object InitialCurriculumData {
             correctAnswersInLast100 = 0,
             totalAnswersInLast100 = 0,
             vocabCount = 10,
-            sentenceCount = 9
+            sentenceCount = 9,
+            paradigmJson = LessonParadigmGenerator.builtInSpecJson("lesson_3")
         ),
         LessonEntity(
             id = "lesson_4",
@@ -71,7 +75,8 @@ object InitialCurriculumData {
             correctAnswersInLast100 = 0,
             totalAnswersInLast100 = 0,
             vocabCount = 10,
-            sentenceCount = 9
+            sentenceCount = 9,
+            paradigmJson = LessonParadigmGenerator.builtInSpecJson("lesson_4")
         ),
         LessonEntity(
             id = "lesson_5",
@@ -86,7 +91,8 @@ object InitialCurriculumData {
             correctAnswersInLast100 = 0,
             totalAnswersInLast100 = 0,
             vocabCount = 10,
-            sentenceCount = 9
+            sentenceCount = 9,
+            paradigmJson = LessonParadigmGenerator.builtInSpecJson("lesson_5")
         ),
         LessonEntity(
             id = "lesson_6",
@@ -101,77 +107,88 @@ object InitialCurriculumData {
             correctAnswersInLast100 = 0,
             totalAnswersInLast100 = 0,
             vocabCount = 10,
-            sentenceCount = 9
+            sentenceCount = 9,
+            paradigmJson = LessonParadigmGenerator.builtInSpecJson("lesson_6")
         ),
         LessonEntity(
             id = "lesson_7", orderIndex = 7,
             title = "Урок 7: Повелительное наклонение",
             subtitle = "Императив: radi! radite! nemoj da radiš!",
             grammarFocus = "Императив", level = "B1",
-            vocabCount = 10, sentenceCount = 9
+            vocabCount = 10, sentenceCount = 9,
+            paradigmJson = LessonParadigmGenerator.builtInSpecJson("lesson_7")
         ),
         LessonEntity(
             id = "lesson_8", orderIndex = 8,
             title = "Урок 8: Условное наклонение",
             subtitle = "Потенциал: bih, bi, bismo, biste + radni pridev",
             grammarFocus = "Потенциал", level = "B1",
-            vocabCount = 10, sentenceCount = 9
+            vocabCount = 10, sentenceCount = 9,
+            paradigmJson = LessonParadigmGenerator.builtInSpecJson("lesson_8")
         ),
         LessonEntity(
             id = "lesson_9", orderIndex = 9,
             title = "Урок 9: Глаголы движения",
             subtitle = "Ići, doći, otići, ući, izaći с предлогами",
             grammarFocus = "Глаголы движения", level = "B1",
-            vocabCount = 10, sentenceCount = 9
+            vocabCount = 10, sentenceCount = 9,
+            paradigmJson = LessonParadigmGenerator.builtInSpecJson("lesson_9")
         ),
         LessonEntity(
             id = "lesson_10", orderIndex = 10,
             title = "Урок 10: Дательный падеж и кому/чему",
             subtitle = "Личные местоимения и клитики mi, ti, mu, joj, nam",
             grammarFocus = "Датив (Дательный падеж)", level = "B1",
-            vocabCount = 10, sentenceCount = 9
+            vocabCount = 10, sentenceCount = 9,
+            paradigmJson = LessonParadigmGenerator.builtInSpecJson("lesson_10")
         ),
         LessonEntity(
             id = "lesson_11", orderIndex = 11,
             title = "Урок 11: Винительный и локатив",
             subtitle = "Куда vs Где (u grad / u gradu)",
             grammarFocus = "Акузатив и Локатив", level = "B1",
-            vocabCount = 10, sentenceCount = 9
+            vocabCount = 10, sentenceCount = 9,
+            paradigmJson = LessonParadigmGenerator.builtInSpecJson("lesson_11")
         ),
         LessonEntity(
             id = "lesson_12", orderIndex = 12,
             title = "Урок 12: Притяжательные местоимения",
             subtitle = "Moj, tvoj, njegov, njen, naš, vaš, njihov",
             grammarFocus = "Притяжательные формы", level = "B1",
-            vocabCount = 10, sentenceCount = 9
+            vocabCount = 10, sentenceCount = 9,
+            paradigmJson = LessonParadigmGenerator.builtInSpecJson("lesson_12")
         ),
         LessonEntity(
             id = "lesson_13", orderIndex = 13,
             title = "Урок 13: Степени сравнения",
             subtitle = "Компаратив и суперлатив прилагательных и наречий",
             grammarFocus = "Сравнение", level = "B1",
-            vocabCount = 10, sentenceCount = 9
+            vocabCount = 10, sentenceCount = 9,
+            paradigmJson = LessonParadigmGenerator.builtInSpecJson("lesson_13")
         ),
         LessonEntity(
             id = "lesson_14", orderIndex = 14,
             title = "Урок 14: Сложные союзы",
             subtitle = "Zato što, iako, dok, čim, pošto",
             grammarFocus = "Придаточные предложения", level = "B1",
-            vocabCount = 10, sentenceCount = 9
+            vocabCount = 10, sentenceCount = 9,
+            paradigmJson = LessonParadigmGenerator.builtInSpecJson("lesson_14")
         ),
         LessonEntity(
             id = "lesson_15", orderIndex = 15,
             title = "Урок 15: Пассив и безличные конструкции",
             subtitle = "Ovde se govori srpski / Treba da...",
             grammarFocus = "Безличные конструкции", level = "B1",
-            vocabCount = 10, sentenceCount = 9
+            vocabCount = 10, sentenceCount = 9,
+            paradigmJson = LessonParadigmGenerator.builtInSpecJson("lesson_15")
         ),
         LessonEntity(
             id = "lesson_16", orderIndex = 16,
             title = "Урок 16: Итоговый синтез (Полиглот)",
             subtitle = "Свободное комбинирование времен, падежей и вопросов",
             grammarFocus = "Комплексная матрица", level = "B1",
-            vocabCount = 10, sentenceCount = 9
+            vocabCount = 10, sentenceCount = 9,
+            paradigmJson = LessonParadigmGenerator.builtInSpecJson("lesson_16")
         )
     )
 

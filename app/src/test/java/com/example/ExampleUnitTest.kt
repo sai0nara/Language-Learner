@@ -3,7 +3,6 @@ package com.example
 import com.example.data.importer.CurriculumImporter
 import com.example.data.initial.InitialCurriculumData
 import com.example.data.model.SrsReviewEntity
-import com.example.srs.ReviewGrade
 import com.example.srs.SpacedRepetitionAlgorithm
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -40,41 +39,31 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun testSpacedRepetitionSm2Calculations() {
-        val initialItem = SrsReviewEntity(
+    fun testPolyglotWordPointLadderAndVerificationIntervals() {
+        val t0 = 1_000_000L
+        val unseen = SrsReviewEntity(
             id = "test_item",
             itemType = "VOCAB",
             lessonId = "lesson_1",
             prompt = "радити",
             answer = "работать",
-            repetition = 0,
-            intervalDays = 1,
-            easeFactor = 2.5f
+            secondaryText = "raditi"
         )
 
-        // Perfect recall (Easy -> quality 5)
-        val qualityEasy = SpacedRepetitionAlgorithm.gradeToQuality(ReviewGrade.EASY)
-        val reviewedItem = SpacedRepetitionAlgorithm.calculateNextReview(initialItem, qualityEasy)
+        var item = SpacedRepetitionAlgorithm.markWordIntroduced(unseen, nowMs = t0)
+        assertEquals(SpacedRepetitionAlgorithm.STATE_LEARNING, item.state)
+        assertEquals(0, item.points)
 
-        assertEquals(1, reviewedItem.repetition)
-        assertEquals(1, reviewedItem.intervalDays)
-        assertTrue(reviewedItem.easeFactor >= 2.5f)
+        repeat(4) { step ->
+            item = SpacedRepetitionAlgorithm.applyWordAnswer(item, isCorrect = true, nowMs = t0 + (step + 1) * 1000L)
+        }
+        assertEquals(4, item.points)
+        assertEquals(SpacedRepetitionAlgorithm.STATE_VERIFYING_1D, item.state)
 
-        // Second recall (Good -> quality 4)
-        val reviewedItem2 = SpacedRepetitionAlgorithm.calculateNextReview(
-            reviewedItem,
-            SpacedRepetitionAlgorithm.gradeToQuality(ReviewGrade.GOOD)
-        )
-        assertEquals(2, reviewedItem2.repetition)
-        assertEquals(6, reviewedItem2.intervalDays)
-
-        // Failed recall (Again -> quality 1)
-        val failedItem = SpacedRepetitionAlgorithm.calculateNextReview(
-            reviewedItem2,
-            SpacedRepetitionAlgorithm.gradeToQuality(ReviewGrade.AGAIN)
-        )
-        assertEquals(0, failedItem.repetition)
-        assertEquals(1, failedItem.intervalDays)
+        // Fail during verification -> -2 penalty (4 -> 2) and back to LEARNING
+        val failed = SpacedRepetitionAlgorithm.applyWordAnswer(item, isCorrect = false, nowMs = t0 + 90_000_000L)
+        assertEquals(2, failed.points)
+        assertEquals(SpacedRepetitionAlgorithm.STATE_LEARNING, failed.state)
     }
 
     @Test

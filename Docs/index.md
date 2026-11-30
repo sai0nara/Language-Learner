@@ -7,7 +7,7 @@
 > Cross-references between documents use backticked paths, not wikilinks,
 > because the same feature slug exists in three directories.
 
-Last updated: 2026-11-13
+Last updated: 2026-11-30
 
 ## Features
 
@@ -32,3 +32,9 @@ Last updated: 2026-11-13
 - `Docs/prd/curriculum-import.md` — PRD
 - `Docs/psd/curriculum-import.md` — PSD
 - `Docs/tests/curriculum-import.md` — tests
+- `Docs/prd/exam-mode.md` — PRD
+- `Docs/psd/exam-mode.md` — PSD
+- `Docs/tests/exam-mode.md` — tests
+- `Docs/prd/pronunciation-mode.md` — PRD
+- `Docs/psd/pronunciation-mode.md` — PSD
+- `Docs/tests/pronunciation-mode.md` — tests
