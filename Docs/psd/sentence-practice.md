@@ -19,7 +19,7 @@ Implements `Docs/prd/sentence-practice.md` by combining stored `SentenceEntity` 
 1. Upon entering `SentencePracticeScreen`, `LessonParadigmGenerator.generateDistinctSentences` merges `SentenceDao` rows with combinatorial paradigm permutations, optionally filtered by `weakFilterCoords`.
 2. In `TILES` mode, tokens are cleaned (`cleanToken`), shuffled with distractors, and placed into the assembly bay. Tapping `"Ой, ошибся"` (`undo_last_word_button`) prior to evaluation pops the last placed token back into the pool cleanly.
 3. Validation runs automatically on final token placement when `autoCheckEnabled == true` (or via `"Проверить ответ"` when `false`). Incorrect attempts mark `grammarOpenedMidAttempt`/mistake bias without re-inserting duplicates; first-attempt evaluation invokes `viewModel.recordImplicitSentenceAttempt` and `viewModel.recordAnswer`.
-4. After validation, when `autoAdvanceEnabled == true` the trainer advances automatically after a brief feedback delay (`900ms` on success / `1800ms` on error reveal); when `false`, `"Дальше"` triggers manual progression.
+4. After validation, when `autoAdvanceEnabled == true` the trainer advances automatically after a brief feedback delay (`1200ms` on success / `2000ms` on error reveal); when `false`, `"Дальше"` triggers manual progression.
 5. In `KEYBOARD` or `SPEECH` modes, `SpeechRecognitionHelper.normalizeTokens` compares transliterated Latin tokens against the target sequence.
 
 ## Components

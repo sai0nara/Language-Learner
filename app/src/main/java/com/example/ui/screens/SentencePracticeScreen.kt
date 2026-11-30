@@ -115,7 +115,7 @@ fun SentencePracticeScreen(
     val grammarGuide by viewModel.activeGrammar.collectAsStateWithLifecycle()
     val settings by viewModel.trainerSettings.collectAsStateWithLifecycle()
 
-    val currentLessonData = activeLessonState ?: lesson
+    val currentLessonData = activeLessonState?.takeIf { it.id == lesson.id } ?: lesson
 
     val scope = rememberCoroutineScope()
     val moshi = remember { Moshi.Builder().build() }

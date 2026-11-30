@@ -10,7 +10,7 @@ Implements `Docs/prd/pronunciation-mode.md` using on-device Android `SpeechRecog
 
 ## Architecture
 
-- **Helper & Controller:** `SpeechRecognitionHelper` handles pure Cyrillic-to-Latin mapping (`transliterateSerbianCyrillicToLatin`, `normalizeTokens`, `selectBestHypothesis`, and `mapErrorCode`), while `SpeechRecognizerController` encapsulates `SpeechRecognizer` creation, `RecognizerIntent` (`sr-RS` with offline extra + `hr-HR` fallback on language errors), and lifecycle cleanup.
+- **Helper & Controller:** `SpeechRecognitionHelper` handles pure Cyrillic-to-Latin mapping (`transliterateSerbianCyrillicToLatin`, `normalizeTokens`, `selectBestHypothesis`, and `mapSpeechError`), while `SpeechRecognizerController` encapsulates `SpeechRecognizer` creation, `RecognizerIntent` (`sr-RS` with offline extra + `hr-HR` fallback on language errors), and lifecycle cleanup.
 - **UI Integration:** Both `SentencePracticeScreen` and `ExamScreen` host `mic_record_button`, editable `speech_transcript_input`, permission launcher (`RECORD_AUDIO`), `"Открыть настройки"`, and `"Переключиться на плитки"` (`fallback_to_tiles_button`).
 - **Lifecycle Safety:** `DisposableEffect` observes `Lifecycle.Event.ON_STOP` and `onDispose` to call `speechController.destroy()`, releasing the microphone cleanly on backgrounding or navigation.
 

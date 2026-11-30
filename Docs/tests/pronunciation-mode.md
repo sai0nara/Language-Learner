@@ -16,8 +16,8 @@ Last updated: 2026-11-30
 | ID | Scenario | Preconditions | Steps | Expected |
 |---|---|---|---|---|
 | T-1 | Cyrillic hypothesis transliteration & top-5 match (AC-1) | Expected `"Ja ne znam gde je on."`; candidates include Cyrillic `"Ја не знам где је он"` | Run `selectBestHypothesis` and `normalizeTokens` | Transliterates Cyrillic and normalizes tokens to `["ja", "ne", "znam", "gde", "je", "on"]` (`isCorrect = true`). |
-| T-2 | Timeout / No-match non-penalty (AC-2) | `SPEECH` controller active | Map `ERROR_SPEECH_TIMEOUT` and `ERROR_NO_MATCH` via `mapErrorCode` | Classifies as `RETRY_NON_PENALTY`, leaving `lesson_answers` untouched. |
-| T-3 | Language fallback `sr-RS` -> `hr-HR` | Recognizer returns `ERROR_LANGUAGE_NOT_SUPPORTED` for `sr-RS` | Inspect `mapErrorCode` fallback behavior | Classifies first language-error failure as `FALLBACK_CROATIAN` before `UNAVAILABLE`. |
+| T-2 | Timeout / No-match non-penalty (AC-2) | `SPEECH` controller active | Map `ERROR_SPEECH_TIMEOUT` and `ERROR_NO_MATCH` via `mapSpeechError` | Classifies as `RETRY_NON_PENALTY`, leaving `lesson_answers` untouched. |
+| T-3 | Language fallback `sr-RS` -> `hr-HR` | Recognizer returns `ERROR_LANGUAGE_NOT_SUPPORTED` for `sr-RS` | Inspect `mapSpeechError` fallback behavior | Classifies first language-error failure as `FALLBACK_CROATIAN` before `UNAVAILABLE`. |
 | T-4 | Pre-listen `AudioController.stop()` & `TILES` recovery (AC-3) | `SentencePracticeScreen` in `InputDifficultyMode.SPEECH` | Tap `mic_record_button`, or tap `fallback_to_tiles_button` on denied permission | Calls `AudioController.stop()` before listening; `fallback_to_tiles_button` switches cleanly to `InputDifficultyMode.TILES`. |
 
 ## Manual checks

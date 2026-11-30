@@ -113,56 +113,58 @@ class CurriculumRepository(private val db: AppDatabase) {
      * When score >= 4.5 (90+ correct out of 100), unlocks the next lesson permanently.
      */
     suspend fun recordAnswer(lessonId: String, isCorrect: Boolean): Float = withContext(Dispatchers.IO) {
-        val current = db.lessonDao().getLessonById(lessonId) ?: return@withContext 0f
-        // 1. Record answer in history
-        db.lessonAnswerDao().insertAnswer(
-            LessonAnswerEntity(lessonId = lessonId, isCorrect = isCorrect)
-        )
+        matrixMutex.withLock {
+            val current = db.lessonDao().getLessonById(lessonId) ?: return@withLock 0f
+            // 1. Record answer in history
+            db.lessonAnswerDao().insertAnswer(
+                LessonAnswerEntity(lessonId = lessonId, isCorrect = isCorrect)
+            )
 
-        // 2. Prune answers older than 100
-        db.lessonAnswerDao().pruneOldAnswers(lessonId)
+            // 2. Prune answers older than 100
+            db.lessonAnswerDao().pruneOldAnswers(lessonId)
 
-        // 3. Calculate score based on last 100
-        val recentAnswers = db.lessonAnswerDao().getRecentAnswers(lessonId, limit = 100)
-        val correctCount = recentAnswers.count { it.isCorrect }
-        val totalCount = recentAnswers.size
+            // 3. Calculate score based on last 100
+            val recentAnswers = db.lessonAnswerDao().getRecentAnswers(lessonId, limit = 100)
+            val correctCount = recentAnswers.count { it.isCorrect }
+            val totalCount = recentAnswers.size
 
-        // Total count of right answers divided by 100 and multiplied by 5
-        val score = ((correctCount.toFloat() / 100f) * 5.0f).coerceIn(0f, 5.0f)
-        val isCompleted = score >= 4.5f
+            // Total count of right answers divided by 100 and multiplied by 5
+            val score = ((correctCount.toFloat() / 100f) * 5.0f).coerceIn(0f, 5.0f)
+            val isCompleted = score >= 4.5f
 
-        db.lessonDao().updateGradeStats(
-            id = lessonId,
-            completed = isCompleted,
-            score = score,
-            correct = correctCount,
-            total = totalCount
-        )
+            db.lessonDao().updateGradeStats(
+                id = lessonId,
+                completed = isCompleted,
+                score = score,
+                correct = correctCount,
+                total = totalCount
+            )
 
-        val updatedStatus = when {
-            isCompleted -> LessonStatus.MASTERED.name
-            !current.isUnlocked -> LessonStatus.LOCKED.name
-            totalCount > 0 -> LessonStatus.IN_PROGRESS.name
-            else -> LessonStatus.AVAILABLE.name
+            val updatedStatus = when {
+                isCompleted -> LessonStatus.MASTERED.name
+                !current.isUnlocked -> LessonStatus.LOCKED.name
+                totalCount > 0 -> LessonStatus.IN_PROGRESS.name
+                else -> LessonStatus.AVAILABLE.name
+            }
+            db.lessonDao().updatePolyglotProgress(
+                id = lessonId,
+                status = updatedStatus,
+                completed = isCompleted,
+                unlocked = current.isUnlocked,
+                vocabMastery = current.vocabMastery,
+                practiceScore = if (totalCount > 0) correctCount.toFloat() / totalCount.toFloat() else 0f,
+                unresolvedLapses = current.unresolvedLapses,
+                medianAssemblyMs = current.medianAssemblyMs,
+                matrixStatsJson = current.matrixStatsJson
+            )
+
+            // If grade is 4.5 or higher, permanently unlock the next lesson
+            if (isCompleted) {
+                db.lessonDao().unlockLessonByOrder(current.orderIndex + 1)
+            }
+
+            score
         }
-        db.lessonDao().updatePolyglotProgress(
-            id = lessonId,
-            status = updatedStatus,
-            completed = isCompleted,
-            unlocked = current.isUnlocked,
-            vocabMastery = current.vocabMastery,
-            practiceScore = if (totalCount > 0) correctCount.toFloat() / totalCount.toFloat() else 0f,
-            unresolvedLapses = current.unresolvedLapses,
-            medianAssemblyMs = current.medianAssemblyMs,
-            matrixStatsJson = current.matrixStatsJson
-        )
-
-        // If grade is 4.5 or higher, permanently unlock the next lesson
-        if (isCompleted) {
-            db.lessonDao().unlockLessonByOrder(current.orderIndex + 1)
-        }
-
-        score
     }
 
     suspend fun markWordIntroduced(

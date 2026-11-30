@@ -6,7 +6,7 @@ Last updated: 2026-11-30
 
 ## Spaced Repetition (`srs/`)
 
-`SpacedRepetitionAlgorithm` implements the two-stage Polyglot Words state machine: contextual recognition training (`processVocabAnswer` advancing `0..5` points before graduating to `VERIFYING_1D`) and fixed-interval verification (`processVerificationAnswer` stepping through `VERIFYING_1D`, `VERIFYING_2D`, `VERIFYING_7D`, and `LEARNED`, or demoting misses back to `LEARNING` at `4` points), while retaining `calculateNextReview` for legacy unit test checks.
+`SpacedRepetitionAlgorithm` implements the two-stage Polyglot Words state machine via `markWordIntroduced`, `applyWordAnswer`, `selectActiveVocabBatch`, and `buildVerificationQueue`: contextual recognition training advances `points` `+1` up to `4` before entering `VERIFYING_1D`, then delayed verification steps through `VERIFYING_1D`, `VERIFYING_2D`, `VERIFYING_7D`, and `LEARNED` (`5` points). Mistakes or Word Card peeks apply a `-2` point rollback (clamped `0..4`) back to `LEARNING`.
 
 ## Dual Audio & Speech Recognition (`audio/`)
 

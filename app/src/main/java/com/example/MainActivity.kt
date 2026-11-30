@@ -176,6 +176,7 @@ fun AppNavigation(viewModel: LanguageLearnerViewModel) {
                 viewModel = viewModel,
                 onBack = { navigateBack() },
                 onRemediateLesson = { lesson ->
+                    viewModel.selectLesson(lesson)
                     viewModel.clearWeakCellFilter()
                     navigateBack()
                     navigateTo(Screen.SentencePractice(lesson))

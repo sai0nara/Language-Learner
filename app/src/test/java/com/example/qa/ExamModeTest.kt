@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -17,6 +18,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.generator.ExamTaskGenerator
 import com.example.data.generator.LessonParadigmGenerator
@@ -27,6 +30,7 @@ import com.example.data.repository.CurriculumRepository
 import com.example.data.settings.InputDifficultyMode
 import com.example.ui.screens.CurriculumScreen
 import com.example.ui.screens.ExamScreen
+import com.example.ui.screens.SentencePracticeScreen
 import com.example.ui.theme.LanguageLearnerTheme
 import com.example.ui.viewmodel.LanguageLearnerViewModel
 import kotlinx.coroutines.Dispatchers
@@ -374,5 +378,74 @@ class ExamModeTest {
             db.examDao().getLatestSession()
         }
         assertNull(savedSession)
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w320dp-h640dp")
+    fun examSetupTab_inputModeChipsWrapWithoutClippingOnNarrowScreen() {
+        composeRule.setContent {
+            LanguageLearnerTheme {
+                CurriculumScreen(
+                    viewModel = viewModel,
+                    onOpenLesson = {},
+                    onOpenSrsReview = {},
+                    onOpenImportExport = {},
+                    onOpenExam = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("tab_exam").performClick()
+        composeRule.waitUntil(5_000) {
+            ShadowLooper.idleMainLooper()
+            composeRule.onAllNodesWithTag("exam_mode_KEYBOARD").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        listOf(
+            InputDifficultyMode.TILES to "Плитки",
+            InputDifficultyMode.KEYBOARD to "Клавиатура",
+            InputDifficultyMode.SPEECH to "Речь"
+        ).forEach { (mode, label) ->
+            composeRule.onNodeWithTag("exam_mode_${mode.name}").assertIsDisplayed()
+            val labelNode = composeRule.onNodeWithText(label)
+            labelNode.assertIsDisplayed()
+            assertTrue(
+                "Exam mode chip '$label' clipped on narrow screen",
+                labelNode.getUnclippedBoundsInRoot().width > 20.dp
+            )
+        }
+
+        composeRule.onNodeWithTag("exam_mode_KEYBOARD").performClick()
+        assertEquals(InputDifficultyMode.KEYBOARD, viewModel.trainerSettings.value.inputDifficultyMode)
+    }
+
+    @Test
+    fun sentencePracticeScreen_ignoresStaleActiveLesson_whenLaunchedForDifferentLesson() {
+        val (lesson1, lesson2) = runBlocking(Dispatchers.IO) {
+            val l1 = db.lessonDao().getLessonById("lesson_1")!!
+            val l2 = db.lessonDao().getLessonById("lesson_2")!!.copy(isUnlocked = true)
+            db.lessonDao().insertLesson(l2)
+            l1 to l2
+        }
+
+        // Simulate prior session state where Lesson 1 was left as activeLesson
+        viewModel.selectLesson(lesson1)
+        composeRule.waitUntil(5_000) {
+            ShadowLooper.idleMainLooper()
+            viewModel.activeLesson.value?.id == "lesson_1"
+        }
+
+        composeRule.setContent {
+            LanguageLearnerTheme {
+                SentencePracticeScreen(
+                    lesson = lesson2,
+                    viewModel = viewModel,
+                    onBack = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Lesson 2").assertIsDisplayed()
+        composeRule.onNodeWithText("Lesson 1").assertDoesNotExist()
     }
 }

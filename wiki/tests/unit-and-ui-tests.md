@@ -19,7 +19,7 @@ All automated unit, persistence, audio/speech, generator, and Robolectric Compos
 - `app/build.gradle.kts` — test dependencies, JVM flags, heap limit, and `forkEvery` configuration.
 - `app/src/androidTest/java/com/example/ExampleInstrumentedTest.kt` — Android instrumentation context smoke test.
 - `app/src/androidTest/java/com/example/PolyglotInstrumentedUiTest.kt` — end-to-end on-device Compose UI suite exercising live `MainActivity` across all Polyglot screens.
-- `app/src/test/java/com/example/srs/SpacedRepetitionAlgorithmTest.kt` — `0–5` point ladder, `1d/2d/7d` verification, and legacy SM-2 unit tests.
+- `app/src/test/java/com/example/srs/SpacedRepetitionAlgorithmTest.kt` — `0–5` point ladder, active batch selection, and `1d/2d/7d` verification unit tests.
 - `app/src/test/java/com/example/data/settings/TrainerSettingsRepositoryTest.kt` — `SharedPreferences` trainer settings tests.
 - `app/src/test/java/com/example/data/generator/LessonParadigmGeneratorTest.kt` — 16-lesson combinatorial sentence generation checks.
 - `app/src/test/java/com/example/audio/SpeechRecognitionHelperTest.kt` — Vukova-Gajeva transliteration and `SPEECH` mode UI/unit tests.

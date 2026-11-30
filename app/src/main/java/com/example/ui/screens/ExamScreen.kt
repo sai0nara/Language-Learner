@@ -46,10 +46,10 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -99,6 +99,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ExamSetupTab(
     viewModel: LanguageLearnerViewModel,
@@ -224,36 +225,24 @@ fun ExamSetupTab(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             listOf(
                 InputDifficultyMode.TILES to "Плитки",
                 InputDifficultyMode.KEYBOARD to "Клавиатура",
                 InputDifficultyMode.SPEECH to "Речь"
             ).forEach { (mode, label) ->
-                val isSelected = settings.inputDifficultyMode == mode
-                OutlinedButton(
+                FilterChip(
+                    selected = settings.inputDifficultyMode == mode,
                     onClick = { viewModel.setInputDifficultyMode(mode) },
+                    label = { Text(label, maxLines = 1) },
                     modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 48.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = if (isSelected) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                        } else {
-                            Color.Transparent
-                        }
-                    )
-                ) {
-                    Text(
-                        text = label,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                    )
-                }
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("exam_mode_${mode.name}")
+                )
             }
         }
 
