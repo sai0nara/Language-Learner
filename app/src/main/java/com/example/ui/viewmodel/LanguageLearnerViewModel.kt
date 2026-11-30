@@ -4,9 +4,12 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.audio.AudioController
+import com.example.data.generator.ExamTask
+import com.example.data.generator.ExamTaskGenerator
 import com.example.data.importer.CurriculumImporter
 import com.example.data.importer.ImportResult
 import com.example.data.local.AppDatabase
+import com.example.data.model.ExamSessionEntity
 import com.example.data.model.GrammarGuideEntity
 import com.example.data.model.LessonEntity
 import com.example.data.model.MatrixCellStat
@@ -18,14 +21,45 @@ import com.example.data.settings.AccentPalette
 import com.example.data.settings.InputDifficultyMode
 import com.example.data.settings.TrainerSettings
 import com.example.data.settings.TrainerSettingsRepository
+import com.squareup.moshi.JsonClass
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.Types
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
+import java.util.UUID
+
+@JsonClass(generateAdapter = true)
+data class LessonExamResult(
+    val lessonId: String,
+    val orderIndex: Int,
+    val lessonTitle: String,
+    val correct: Int,
+    val total: Int,
+    val grade: Float
+)
+
+data class ExamUiState(
+    val isActive: Boolean = false,
+    val isFinished: Boolean = false,
+    val tasks: List<ExamTask> = emptyList(),
+    val currentIndex: Int = 0,
+    val perLessonCorrect: Map<String, Int> = emptyMap(),
+    val perLessonTotal: Map<String, Int> = emptyMap(),
+    val results: List<LessonExamResult> = emptyList(),
+    val totalCorrect: Int = 0,
+    val totalQuestions: Int = 0,
+    val overallGrade: Float = 0f,
+    val excludedEmptyLessonTitles: List<String> = emptyList()
+)
 
 class LanguageLearnerViewModel(application: Application) : AndroidViewModel(application) {
     private val db = AppDatabase.getInstance(application)
@@ -70,6 +104,16 @@ class LanguageLearnerViewModel(application: Application) : AndroidViewModel(appl
 
     private val _weakFilterCoords = MutableStateFlow<Set<String>>(emptySet())
     val weakFilterCoords: StateFlow<Set<String>> = _weakFilterCoords.asStateFlow()
+
+    val recentExams: StateFlow<List<ExamSessionEntity>> = repository.getAllExamSessions()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _examState = MutableStateFlow(ExamUiState())
+    val examState: StateFlow<ExamUiState> = _examState.asStateFlow()
+
+    private val moshi = Moshi.Builder().build()
+    private val lessonExamResultListType = Types.newParameterizedType(List::class.java, LessonExamResult::class.java)
+    private val lessonExamResultAdapter = moshi.adapter<List<LessonExamResult>>(lessonExamResultListType)
 
     private val lessonObserverJobs = mutableListOf<Job>()
 
@@ -229,6 +273,127 @@ class LanguageLearnerViewModel(application: Application) : AndroidViewModel(appl
         viewModelScope.launch {
             repository.clearAndResetToDefaults()
         }
+    }
+
+    fun parsePerLessonGrades(json: String): List<LessonExamResult> {
+        if (json.isBlank()) return emptyList()
+        return try {
+            lessonExamResultAdapter.fromJson(json).orEmpty()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun serializePerLessonGrades(results: List<LessonExamResult>): String =
+        lessonExamResultAdapter.toJson(results)
+
+    fun startExam(selectedLessonIds: Set<String>, onStarted: () -> Unit = {}) {
+        viewModelScope.launch {
+            val allUnlocked = repository.allLessons.first()
+                .filter { it.isUnlocked && it.id in selectedLessonIds }
+                .sortedBy { it.orderIndex }
+
+            val sentencesByLesson = withContext(Dispatchers.IO) {
+                allUnlocked.associate { lesson ->
+                    lesson.id to repository.getSentencesForLessonSync(lesson.id)
+                }
+            }
+            val generated = ExamTaskGenerator.generateExamTasks(
+                selectedLessons = allUnlocked,
+                sentencesByLesson = sentencesByLesson,
+                tasksPerLesson = 10
+            )
+            if (generated.tasks.isEmpty()) {
+                _examState.value = ExamUiState(
+                    isActive = false,
+                    excludedEmptyLessonTitles = generated.excludedEmptyLessons.map { it.title }
+                )
+                return@launch
+            }
+            _examState.value = ExamUiState(
+                isActive = true,
+                isFinished = false,
+                tasks = generated.tasks,
+                currentIndex = 0,
+                totalQuestions = generated.tasks.size,
+                excludedEmptyLessonTitles = generated.excludedEmptyLessons.map { it.title }
+            )
+            onStarted()
+        }
+    }
+
+    fun recordExamAnswer(lessonId: String, isCorrect: Boolean) {
+        val current = _examState.value
+        val updatedTotal = current.perLessonTotal.toMutableMap().apply {
+            this[lessonId] = (this[lessonId] ?: 0) + 1
+        }
+        val updatedCorrect = current.perLessonCorrect.toMutableMap().apply {
+            if (isCorrect) {
+                this[lessonId] = (this[lessonId] ?: 0) + 1
+            } else {
+                putIfAbsent(lessonId, this[lessonId] ?: 0)
+            }
+        }
+        val totalCorrect = current.totalCorrect + if (isCorrect) 1 else 0
+        _examState.value = current.copy(
+            perLessonCorrect = updatedCorrect,
+            perLessonTotal = updatedTotal,
+            totalCorrect = totalCorrect
+        )
+    }
+
+    fun advanceExamQuestion() {
+        val current = _examState.value
+        if (!current.isActive || current.isFinished) return
+        val nextIndex = current.currentIndex + 1
+        if (nextIndex < current.tasks.size) {
+            _examState.value = current.copy(currentIndex = nextIndex)
+            return
+        }
+
+        val totalQ = current.tasks.size
+        val totalCorrect = current.totalCorrect
+        val overallGrade = if (totalQ > 0) (totalCorrect.toFloat() / totalQ.toFloat()) * 5.0f else 0f
+
+        val lessonMetaById = current.tasks.associateBy { it.lessonId }
+        val results = lessonMetaById.keys
+            .map { lessonId ->
+                val meta = lessonMetaById.getValue(lessonId)
+                val lTotal = current.perLessonTotal[lessonId] ?: current.tasks.count { it.lessonId == lessonId }
+                val lCorrect = current.perLessonCorrect[lessonId] ?: 0
+                val lGrade = if (lTotal > 0) (lCorrect.toFloat() / lTotal.toFloat()) * 5.0f else 0f
+                LessonExamResult(
+                    lessonId = lessonId,
+                    orderIndex = meta.lessonOrderIndex,
+                    lessonTitle = meta.lessonTitle,
+                    correct = lCorrect,
+                    total = lTotal,
+                    grade = lGrade
+                )
+            }
+            .sortedBy { it.orderIndex }
+
+        _examState.value = current.copy(
+            isFinished = true,
+            results = results,
+            overallGrade = overallGrade
+        )
+
+        val session = ExamSessionEntity(
+            id = UUID.randomUUID().toString(),
+            completedAt = System.currentTimeMillis(),
+            totalQuestions = totalQ,
+            totalCorrect = totalCorrect,
+            overallGrade = overallGrade,
+            perLessonGradesJson = serializePerLessonGrades(results)
+        )
+        viewModelScope.launch {
+            repository.saveExamSession(session)
+        }
+    }
+
+    fun abortExam() {
+        _examState.value = ExamUiState()
     }
 
     internal fun clearForTesting() {

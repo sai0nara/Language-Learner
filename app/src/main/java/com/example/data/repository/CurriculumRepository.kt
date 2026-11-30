@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import com.example.data.importer.ImportResult
 import com.example.data.local.AppDatabase
+import com.example.data.model.ExamSessionEntity
 import com.example.data.model.GrammarGuideEntity
 import com.example.data.model.LessonAnswerEntity
 import com.example.data.model.LessonEntity
@@ -482,6 +483,24 @@ class CurriculumRepository(private val db: AppDatabase) {
             db.sentenceDao().insertSentences(result.sentences)
         }
     }
+
+    suspend fun getSentencesForLessonSync(lessonId: String): List<SentenceEntity> =
+        withContext(Dispatchers.IO) {
+            db.sentenceDao().getSentencesForLessonSync(lessonId)
+        }
+
+    fun getAllExamSessions(): Flow<List<ExamSessionEntity>> =
+        db.examDao().getAllSessions()
+
+    suspend fun getLatestExamSession(): ExamSessionEntity? =
+        withContext(Dispatchers.IO) {
+            db.examDao().getLatestSession()
+        }
+
+    suspend fun saveExamSession(session: ExamSessionEntity) =
+        withContext(Dispatchers.IO) {
+            db.examDao().insertSession(session)
+        }
 
     suspend fun clearAndResetToDefaults() = withContext(Dispatchers.IO) {
         db.lessonDao().clearAll()

@@ -17,6 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.LessonEntity
 import com.example.data.settings.InputDifficultyMode
 import com.example.ui.screens.CurriculumScreen
+import com.example.ui.screens.ExamScreen
 import com.example.ui.screens.GrammarMatrixScreen
 import com.example.ui.screens.ImportExportScreen
 import com.example.ui.screens.LessonDetailScreen
@@ -33,6 +34,7 @@ sealed interface Screen {
     data class GrammarMatrix(val lesson: LessonEntity) : Screen
     data class SentencePractice(val lesson: LessonEntity) : Screen
     data object SpacedRepetition : Screen
+    data object Exam : Screen
     data object ImportExport : Screen
 }
 
@@ -90,6 +92,9 @@ fun AppNavigation(viewModel: LanguageLearnerViewModel) {
                 },
                 onOpenImportExport = {
                     navigateTo(Screen.ImportExport)
+                },
+                onOpenExam = {
+                    navigateTo(Screen.Exam)
                 }
             )
         }
@@ -163,6 +168,18 @@ fun AppNavigation(viewModel: LanguageLearnerViewModel) {
             SpacedRepetitionScreen(
                 viewModel = viewModel,
                 onBack = { navigateBack() }
+            )
+        }
+
+        is Screen.Exam -> {
+            ExamScreen(
+                viewModel = viewModel,
+                onBack = { navigateBack() },
+                onRemediateLesson = { lesson ->
+                    viewModel.clearWeakCellFilter()
+                    navigateBack()
+                    navigateTo(Screen.SentencePractice(lesson))
+                }
             )
         }
 

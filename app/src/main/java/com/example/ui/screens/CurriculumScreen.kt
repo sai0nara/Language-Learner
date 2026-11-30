@@ -307,7 +307,10 @@ fun CurriculumScreen(
                 if (examTabContent != null) {
                     examTabContent()
                 } else {
-                    ExamLauncherPlaceholder(onOpenExam = onOpenExam)
+                    ExamSetupTab(
+                        viewModel = viewModel,
+                        onStartExam = onOpenExam
+                    )
                 }
             }
 
@@ -334,46 +337,6 @@ fun CurriculumScreen(
             },
             onDismiss = { showSettingsSheet = false }
         )
-    }
-}
-
-@Composable
-private fun ExamLauncherPlaceholder(onOpenExam: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Icon(
-            imageVector = Icons.Default.AssignmentTurnedIn,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(56.dp)
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(
-            text = "Многоурочный экзамен",
-            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onBackground
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = "Проверьте знания по всем открытым урокам (10 вопросов на каждый выбранный урок).",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
-        Spacer(modifier = Modifier.height(24.dp))
-        Button(
-            onClick = onOpenExam,
-            modifier = Modifier
-                .fillMaxWidth(0.8f)
-                .height(48.dp)
-        ) {
-            Text("Открыть экзамен", fontWeight = FontWeight.Bold)
-        }
     }
 }
 
