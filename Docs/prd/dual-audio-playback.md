@@ -1,73 +1,83 @@
 # Dual-Audio & TTS Pronunciation Playback — Product Requirements
 
-> Provides custom audio file/URI playback with automatic Android Text-to-Speech (TTS) fallback across target (Serbian) and source (Russian) languages.
+> Provides custom audio file/URI playback with automatic offline Android Text-to-Speech (TTS) fallback and independent per-word / full-sentence voice settings across all Polyglot trainers.
 
-Last updated: 2026-11-14
+Last updated: 2026-11-30
 
 ## Overview
 
-`app/src/main/java/com/example/audio/AudioController.kt` and `app/src/main/java/com/example/ui/viewmodel/LanguageLearnerViewModel.kt` power fire-and-forget pronunciation playback across vocabulary drills, sentence construction, 3x3 grammar matrices, and SRS flashcards. Whenever a vocabulary item or sentence specifies a custom `audioUri`, `AudioController` plays it synchronously via `MediaPlayer`; if no custom audio is present or `setDataSource`/`prepare`/`start` fails, it falls back seamlessly to Android `TextToSpeech` in the requested locale (`sr_RS` or `ru_RU`).
+`app/src/main/java/com/example/audio/AudioController.kt` and `app/src/main/java/com/example/ui/viewmodel/LanguageLearnerViewModel.kt` power fire-and-forget pronunciation synthesis modeled on Axidep's Polyglot series (`com.axidep.polyglotgerman.lite`). During sentence construction, each tapped word tile is spoken aloud upon selection and the full correct target sentence is read aloud upon completion; learners can toggle automatic per-word reading (`speakSelectedWordsEnabled`) and automatic full-sentence reading (`speakFullSentenceEnabled`) independently in Settings while keeping manual speaker-icon (`VolumeUp`) playback active at all times.
 
 ## Goals / Non-goals
 
 **Goals**
 
-- Play custom local audio files (`file://` or raw paths) or content/resource URIs when provided on a vocabulary or sentence item.
-- Automatically fall back to offline Android TTS when `audioUri` is `null`, blank, points to a missing file, or throws during `MediaPlayer` setup.
-- Support switching TTS locales between target language (`sr_RS`, with `hr_HR` and `Locale.getDefault()` initialization fallbacks) and source language (`ru_RU`).
+- Play custom local audio files (`file://` or raw paths) and Android content/resource URIs (`content://`, `android.resource://`) when attached to a vocabulary or sentence item.
+- Automatically fall back to offline Android `TextToSpeech` whenever `audioUri` is `null`, blank, points to a nonexistent file, or throws during `MediaPlayer` setup.
+- Voice each tapped word chip in `SentencePracticeScreen` (`QUEUE_FLUSH`) when `speakSelectedWordsEnabled == true`, and voice the complete sentence upon evaluation when `speakFullSentenceEnabled == true`.
+- Coordinate `AudioController.stop()` cleanly before microphone capture begins in Oral Pronunciation Mode (`Docs/prd/pronunciation-mode.md`).
 
 **Non-goals**
 
-- Cloud-only neural TTS requiring an active internet connection.
-- UI playback progress bars or reactive playing/stopped state indicators on study screens.
+- Cloud-only neural TTS requiring internet connectivity.
+- Audio scrubbing sliders or waveform visualizers on study screens.
 
 ## User stories
 
-- As a learner, I want to hear Serbian words and sentences pronounced even when my imported deck does not bundle `.mp3` files.
-- As a curriculum author, I want to attach custom `audioUri` paths to vocabulary or sentence items and have the app play them automatically.
+- As a learner assembling a Serbian sentence tile by tile, I want each tapped word pronounced aloud as I select it and the complete sentence pronounced when validated, matching `com.axidep` Polyglot trainers.
+- As a learner studying in a quiet public space without headphones, I want to disable automatic per-word and/or full-sentence voice playback in Settings while still being able to tap the `VolumeUp` icon on a specific word or matrix cell when needed.
 
 ## Functional requirements
 
-- **FR-1 (Custom `audioUri` playback & URI scheme handling):**
-  - `LanguageLearnerViewModel.playAudio(text: String, audioUri: String? = null, isTargetLanguage: Boolean = true)` accepts a nullable `audioUri` (defaulting to `null`) and delegates to `AudioController.speak(text, audioUri, locale)`.
-  - When `!audioUri.isNullOrBlank()`, `AudioController.speak` invokes `playCustomAudio(audioUri)`, which first calls `mediaPlayer?.release()` on any existing `MediaPlayer` instance, configures `AudioAttributes` (`CONTENT_TYPE_SPEECH`, `USAGE_MEDIA`), parses `Uri.parse(audioUri)`, and:
-    1. If `uri.scheme == null || uri.scheme == "file"`, checks `File(uri.path ?: audioUri).exists()`; if `true`, calls `setDataSource(file.absolutePath)`, `prepare()`, and `start()`, returning `true`; if `false`, returns `false` immediately.
-    2. For any other non-null scheme (e.g., `content://`, `android.resource://`), calls `setDataSource(context, uri)`, `prepare()`, and `start()`, returning `true`.
-  - If `playCustomAudio` returns `true`, `speak` returns without invoking TTS. No `OnErrorListener` or `OnCompletionListener` is registered for asynchronous post-`start()` errors.
-- **FR-2 (TTS fallback & `text` handling):**
-  - When `audioUri.isNullOrBlank()`, the local file does not exist, or `playCustomAudio` catches an `Exception` during `setDataSource`/`prepare`/`start` (logging `"Failed playing custom audio: $uriString"` and returning `false`), `AudioController.speak` falls back to Android `TextToSpeech`.
-  - If `!isTtsReady || tts == null` (before `onInit(TextToSpeech.SUCCESS)`, when `onInit` fails with `status != TextToSpeech.SUCCESS`, or after `release()`), `speak` logs `"TTS not ready yet"` and returns safely as a no-op.
-  - When TTS is ready, `speak` imposes no custom length cap or blank-string filter on `text` (empty `""` or whitespace-only strings are passed through to `tts.speak`), flushes any in-progress TTS utterance via `TextToSpeech.QUEUE_FLUSH`, and uses utterance ID `"Utterance_<timestamp>"`.
-- **FR-3 (Locale selection & fallback):**
-  - On `onInit(TextToSpeech.SUCCESS)`, `isTtsReady` is set to `true` and `AudioController.setLanguage(currentLanguageLocale)` (initial `Locale("sr", "RS")`) is called. If `tts.setLanguage(locale)` returns `LANG_MISSING_DATA` or `LANG_NOT_SUPPORTED`, `setLanguage` attempts `Locale("hr", "HR")`; if that returns `LANG_NOT_SUPPORTED`, it calls `tts.setLanguage(Locale.getDefault())` (ignoring any further error code).
-  - On each `viewModel.playAudio(text, audioUri, isTargetLanguage)` call, `locale` is mapped to `Locale("sr", "RS")` when `isTargetLanguage == true` and `Locale("ru", "RU")` when `false`. Inside `AudioController.speak`, `tts?.setLanguage(languageLocale ?: currentLanguageLocale)` is called directly before `tts?.speak(...)`.
-- **FR-4 (Stop, release, and post-release lifecycle):**
-  - `AudioController.stop()` calls `tts?.stop()` and stops/releases `mediaPlayer` (setting `mediaPlayer = null` and swallowing any `MediaPlayer` state exceptions).
-  - `LanguageLearnerViewModel.onCleared()` calls `audioController.release()`, which invokes `stop()`, calls `tts?.shutdown()`, and sets `tts = null` and `isTtsReady = false`. Repeated calls to `release()` are idempotent no-ops.
-  - If `speak` is called after `release()`, a valid non-blank `audioUri` still instantiates a new `MediaPlayer` and plays custom audio, whereas the TTS fallback path hits `!isTtsReady || tts == null`, logs `"TTS not ready yet"`, and returns safely.
+- **FR-1 (Custom `audioUri` Playback & URI Scheme Handling):**
+  - `LanguageLearnerViewModel.playAudio(text: String, audioUri: String? = null, isTargetLanguage: Boolean = true)` delegates to `AudioController.speak(text, audioUri, locale)`.
+  - When `!audioUri.isNullOrBlank()`, `AudioController.speak` invokes `playCustomAudio(audioUri)`, which calls `mediaPlayer?.release()` on any active `MediaPlayer`, configures `AudioAttributes` (`CONTENT_TYPE_SPEECH`, `USAGE_MEDIA`), parses `Uri.parse(audioUri)`, and:
+    1. When `uri.scheme == null || uri.scheme == "file"`, checks `File(uri.path ?: audioUri).exists()`; if `true`, calls `setDataSource(file.absolutePath)`, `prepare()`, and `start()`, returning `true`; if `false`, returns `false`.
+    2. For any other non-null scheme (`content://`, `android.resource://`), calls `setDataSource(context, uri)`, `prepare()`, and `start()`, returning `true`.
+  - When `playCustomAudio` returns `true`, `speak` completes without invoking TTS.
+- **FR-2 (Offline TTS Fallback & Queue Flushing):**
+  - When `audioUri.isNullOrBlank()`, the local file is missing, or `playCustomAudio` catches an `Exception` during `setDataSource`/`prepare`/`start`, `AudioController.speak` falls back to `TextToSpeech`.
+  - When `!isTtsReady || tts == null`, `speak` logs `"TTS not ready yet"` and returns as a safe no-op.
+  - When TTS is initialized (`onInit(TextToSpeech.SUCCESS)`), `speak` flushes any active utterance via `TextToSpeech.QUEUE_FLUSH` with utterance ID `"Utterance_<timestamp>"` so consecutive tile taps in `SentencePracticeScreen` never stack into a delayed speech backlog.
+- **FR-3 (Locale Selection & Fallback Chain):**
+  - On `onInit(TextToSpeech.SUCCESS)`, `AudioController.setLanguage` configures `Locale("sr", "RS")`; if `tts.setLanguage` returns `LANG_MISSING_DATA` or `LANG_NOT_SUPPORTED`, it attempts `Locale("hr", "HR")`, and if that also returns `LANG_NOT_SUPPORTED`, falls back to `Locale.getDefault()`.
+  - Each `viewModel.playAudio` call maps `isTargetLanguage == true` to `Locale("sr", "RS")` (with the `hr_HR` fallback when `sr_RS` is unsupported) and `isTargetLanguage == false` to `Locale("ru", "RU")`.
+- **FR-4 (Automatic vs Manual Trigger Points & Audio Settings):**
+  - Automatic per-word tap trigger (`SentencePracticeScreen` pool-chip tap): fires iff `speakSelectedWordsEnabled == true` (default `true`).
+  - Automatic full-sentence / card-display trigger (`SentencePracticeScreen` post-evaluation, `VocabDrillScreen` / `SpacedRepetitionScreen` card display): fires iff `speakFullSentenceEnabled == true` (default `true`).
+  - Manual `VolumeUp` icon taps across `SentencePracticeScreen`, `VocabDrillScreen`, Word Cards, and `GrammarMatrixScreen` always invoke `playAudio` regardless of the two automatic speech toggles.
+- **FR-5 (Lifecycle & Microphone Handoff):**
+  - `AudioController.stop()` stops TTS (`tts?.stop()`) and releases any active `MediaPlayer` before `SpeechRecognizer.startListening(...)` begins (`Docs/prd/pronunciation-mode.md`), preventing TTS output from bleeding into speech recognition.
+  - `LanguageLearnerViewModel.onCleared()` calls `audioController.release()`, which invokes `stop()`, shuts down `tts`, and sets `tts = null` and `isTtsReady = false` idempotently.
 
 ## Non-functional requirements
 
-- **Silent fallback & fire-and-forget UX:** Missing audio files, uninitialized TTS, or unsupported TTS locales never crash or block study flows, and `playAudio` executes without altering screen UI state.
+- **Resilient fire-and-forget execution:** Missing files, uninitialized TTS engines, or missing OS voice packs never throw uncaught exceptions or block drill progression.
 
 ## Acceptance criteria
 
-Defined in `Docs/psd/dual-audio-playback.md` and verified in `Docs/tests/dual-audio-playback.md`.
+- **AC-1 (Per-Tile Flush & Toggle):** Given `speakSelectedWordsEnabled == true` and TTS is speaking `"ja"`, when the learner taps `"radim"` `200ms` later, then `AudioController.speak` flushes `"ja"` via `QUEUE_FLUSH` and speaks `"radim"`; when `speakSelectedWordsEnabled == false`, tapping `"radim"` places the chip silently.
+- **AC-2 (Manual Override When Auto-Speech Disabled):** Given `speakFullSentenceEnabled == false`, when the learner taps the explicit `VolumeUp` button on a vocabulary card or `3x3` matrix cell, then `AudioController.speak` plays audio normally.
+- **AC-3 (Missing File Fallback & Post-Release Safety):** Given `audioUri = "file:///nonexistent/clip.mp3"`, `playAudio` falls back to `TextToSpeech` without crashing; after `release()`, `playAudio("radim", null)` logs `"TTS not ready yet"` and exits safely.
+
+Further specification and verification scenarios live in `Docs/psd/dual-audio-playback.md` and `Docs/tests/dual-audio-playback.md`.
 
 ## Out of scope
 
-- In-app voice recording.
-- Asynchronous post-`start()` `MediaPlayer.OnErrorListener` recovery.
+- Asynchronous post-`start()` `MediaPlayer.OnErrorListener` recovery (oral microphone recognition is specified in `Docs/prd/pronunciation-mode.md`).
 
 ## Cross-references
 
 - `Docs/psd/dual-audio-playback.md` — the specification that implements these requirements.
 - `Docs/tests/dual-audio-playback.md` — the test cases that verify them.
+- `Docs/prd/curriculum-progression.md` — persistence of `speakSelectedWordsEnabled` and `speakFullSentenceEnabled`.
+- `Docs/prd/sentence-practice.md` — per-tile and full-sentence pronunciation triggers.
+- `Docs/prd/pronunciation-mode.md` — offline Speech-to-Text oral mode coordinating with `AudioController.stop()`.
 - [[srs-and-audio]] — SRS and audio module overview.
 
 ## Sources
 
 - `app/src/main/java/com/example/audio/AudioController.kt` — `MediaPlayer` and `TextToSpeech` controller.
-- `app/src/main/java/com/example/ui/viewmodel/LanguageLearnerViewModel.kt` — `playAudio` locale routing and lifecycle cleanup.
+- `app/src/main/java/com/example/ui/viewmodel/LanguageLearnerViewModel.kt` — `playAudio` locale routing, audio toggles, and lifecycle cleanup.
 - `Docs/psd/dual-audio-playback.md` — product specification.
 - `Docs/tests/dual-audio-playback.md` — test cases.

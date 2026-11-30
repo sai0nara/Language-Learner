@@ -1,57 +1,61 @@
-# Spaced Repetition (FSRS v5) — Product Specification
+# Spaced Repetition (1d → 2d → 7d Verification) — Product Specification
 
-> FSRS-inspired state transitions, retrievability `R`, implicit accuracy/latency rating mapping, and 70/30 `DAILY_REVIEW` queue blending in `SpacedRepetitionAlgorithm`, persisted via `SrsDao` and rendered in `SpacedRepetitionScreen`.
+> Polyglot fixed-interval interval verification state machine (`VERIFYING_1D` → `VERIFYING_2D` → `VERIFYING_7D` → `LEARNED`) in `SpacedRepetitionAlgorithm`, queried via `SrsDao` and rendered as contextual `2x2` + `VocabWordCard` verification in `SpacedRepetitionScreen`.
 
-Last updated: 2026-11-16
+Last updated: 2026-11-30
 
 ## Overview
 
-Implements `Docs/prd/spaced-repetition.md` with `SpacedRepetitionAlgorithm` (`calculateFsrsNextReview`, `retrievability`, `deriveVocabRating`, `deriveSentenceRating`, `buildDailyBlendedQueue`, and legacy `calculateNextReview` compatibility), reactive Room queries in `SrsDao`, and `SpacedRepetitionScreen` (surfacing `dailyBlendedQueue` via `refreshDailyBlendedQueue()`). Note: `calculateFsrsNextReview` uses simplified difficulty-weighted stability multipliers rather than full 19-parameter FSRS-5 `w[]` vector optimization, while preserving exact FSRS state transitions (`NEW`, `LEARNING`, `REVIEW`, `RELEARNING`) and retrievability `R = (1 + (19/81) * (t / S))^-0.5`.
+Implements `Docs/prd/spaced-repetition.md` by replacing free-form SM-2/FSRS flashcard grading with the deterministic Polyglot Words verification pipeline (`processVerificationAnswer` in `SpacedRepetitionAlgorithm.kt`), surfaced via due verification items (`dueVerifyingItems`) in `SpacedRepetitionScreen`.
 
 ## Architecture
 
-- **Domain:** `SpacedRepetitionAlgorithm` (`calculateNextReview`, `gradeToQuality`) and `ReviewGrade`.
-- **Data:** `SrsDao` (`getDueItems`, `getDueCount`, `insertOrUpdate`) orchestrated by `CurriculumRepository.recordSrsResult`.
-- **Presentation:** `SpacedRepetitionScreen` connected to `LanguageLearnerViewModel.dueSrsItems`.
+- **Verification State Machine:** `SpacedRepetitionAlgorithm` defines states `UNSEEN`, `LEARNING`, `VERIFYING_1D`, `VERIFYING_2D`, `VERIFYING_7D`, and `LEARNED`, paired with pure transitions `processVocabAnswer` and `processVerificationAnswer` (while retaining `calculateNextReview` compatibility for legacy unit checks).
+- **Persistence:** `SrsDao` exposes `getDueVerifyingItems(now)` and `getDueVerifyingCount(now)` filtered to `VERIFYING_%` states with `dueAt <= now`.
+- **Presentation:** `SpacedRepetitionScreen` collects `dueVerifyingItems` and `allVocab` from `LanguageLearnerViewModel` to assemble contextual `2x2` verification quizzes and `VocabWordCard` remediation on errors.
 
 ## Data flow
 
-1. `LanguageLearnerViewModel` collects `repository.getDueSrsItems()` and `repository.getDueSrsCount()` into `StateFlow` properties.
-2. `SpacedRepetitionScreen` renders the current `SrsReviewEntity` prompt (`prompt` or `secondaryText` when Latin script is enabled) and a "Показать ответ" (Show Answer) button.
-3. When the learner reveals the answer and taps a `ReviewGrade` button, `viewModel.submitSrsGrade(item, grade)` invokes `CurriculumRepository.recordSrsResult(item, grade)`.
-4. `recordSrsResult` converts `grade` via `gradeToQuality`, computes the next `SrsReviewEntity` via `calculateNextReview`, and writes it to `SrsDao.insertOrUpdate`.
+1. Words reaching `5` points in `VocabDrillScreen` enter `VERIFYING_1D` with `dueAt = now + 1 day`.
+2. `LanguageLearnerViewModel` exposes `dueVerifyingItems` and `dueVerifyingCount` (`CurriculumRepository.getDueVerifyingItems`, `getDueVerifyingCount`).
+3. On a due verification prompt, `SpacedRepetitionScreen` renders the word and 4 contextual translation options.
+4. Correct answers invoke `viewModel.submitVerificationAnswer(item, isCorrect = true)`: advancing `VERIFYING_1D` -> `VERIFYING_2D` (`+2d`), `VERIFYING_2D` -> `VERIFYING_7D` (`+7d`), and `VERIFYING_7D` -> `LEARNED`.
+5. Incorrect answers record `isCorrect = false` (demoting `points` back to `4` and `state` back to `LEARNING`, incrementing `LessonEntity.vocabLearnedPercent` accuracy accurately) and display the interactive `VocabWordCard` before continuing.
 
 ## Components
 
 | Component | File | Responsibility |
 |---|---|---|
-| `SpacedRepetitionAlgorithm` | `app/src/main/java/com/example/srs/SpacedRepetitionAlgorithm.kt` | Pure SM-2 interval, repetition, and ease-factor calculation. |
-| `SpacedRepetitionScreen` | `app/src/main/java/com/example/ui/screens/SpacedRepetitionScreen.kt` | Flashcard prompt/reveal UI, 4-button grading bar, and empty-queue completion state. |
-| `SrsDao` | `app/src/main/java/com/example/data/local/SrsDao.kt` | Room queries for due items, due count, and upserts. |
+| `SpacedRepetitionAlgorithm` | `app/src/main/java/com/example/srs/SpacedRepetitionAlgorithm.kt` | `VERIFYING_1D -> 2D -> 7D -> LEARNED` transitions and demotion back to `LEARNING` (`points = 4`). |
+| `SpacedRepetitionScreen` | `app/src/main/java/com/example/ui/screens/SpacedRepetitionScreen.kt` | Due verification `2x2` quiz UI, `VocabWordCard` error reveal, and empty queue state. |
+| `SrsDao` | `app/src/main/java/com/example/data/local/SrsDao.kt` | `getDueVerifyingItems`, `getDueVerifyingCount`, and SRS row upserts. |
+| `CurriculumRepository` | `app/src/main/java/com/example/data/repository/CurriculumRepository.kt` | Orchestrates verification updates and recomputes `vocabLearnedPercent`. |
 
 ## Edge cases & failure handling
 
 | Failure mode | Expected behaviour |
 |---|---|
-| Out-of-range quality score passed to `calculateNextReview` | Clamped via `quality.coerceIn(0, 5)`. |
-| Repeated failed reviews (`AGAIN` / `HARD`) | `easeFactor` is floored at `MIN_EASE_FACTOR` (`1.3f`) and `intervalDays` resets to `1`. |
-| Due queue becomes empty | `SpacedRepetitionScreen` renders the `"Очередь чиста!"` empty state with a back button. |
+| Learner misses a `VERIFYING_7D` or `VERIFYING_2D` word | Demotes directly to `LEARNING` at `4` points so it returns to `VocabDrillScreen` without resetting all progress to zero; recalculates `vocabLearnedPercent`. |
+| Due verification queue becomes empty | Displays `"Очередь чиста!"` completion card with a return button. |
+| Concurrent updates from drill and verification flows | Room DAO queries and `CurriculumRepository` recalculate `vocabLearnedPercent` from canonical `srs_reviews` rows. |
 
 ## Dependencies
 
-- Room (`androidx.room`) for `srs_reviews` persistence.
+- Room (`SrsDao`) and Kotlin Coroutines `StateFlow`.
 
 ## Cross-references
 
 - `Docs/prd/spaced-repetition.md` — the requirements this specification implements.
 - `Docs/tests/spaced-repetition.md` — the test cases that verify this design.
+- `Docs/psd/vocab-drills.md` — entry point graduating words at `5` points into `VERIFYING_1D`.
 - [[srs-and-audio]] — SRS and audio module overview.
 
 ## Sources
 
-- `app/src/main/java/com/example/srs/SpacedRepetitionAlgorithm.kt` — SM-2 implementation.
-- `app/src/main/java/com/example/ui/screens/SpacedRepetitionScreen.kt` — flashcard review composable.
-- `app/src/main/java/com/example/data/local/SrsDao.kt` — `srs_reviews` DAO.
-- `app/src/main/java/com/example/data/repository/CurriculumRepository.kt` — `recordSrsResult` and `enrollInSrs`.
+- `app/src/main/java/com/example/srs/SpacedRepetitionAlgorithm.kt` — `1d -> 2d -> 7d -> LEARNED` verification transitions.
+- `app/src/main/java/com/example/ui/screens/SpacedRepetitionScreen.kt` — verification `2x2` + `VocabWordCard` UI.
+- `app/src/main/java/com/example/data/local/SrsDao.kt` — due verification Room queries.
+- `app/src/main/java/com/example/data/repository/CurriculumRepository.kt` — `recordVerificationResult` and `recalculateVocabLearnedPercent`.
+- `app/src/main/java/com/example/ui/viewmodel/LanguageLearnerViewModel.kt` — `dueVerifyingItems` and `submitVerificationAnswer`.
 - `Docs/prd/spaced-repetition.md` — requirements this specification implements.
 - `Docs/tests/spaced-repetition.md` — test cases.
