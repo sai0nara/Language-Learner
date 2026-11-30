@@ -23,15 +23,22 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,8 +64,11 @@ fun LessonDetailScreen(
     onOpenSentencePractice: () -> Unit,
     onOpenVocabDrill: () -> Unit,
     onOpenGrammarMatrix: () -> Unit,
-    onDrillWeakCells: (Set<String>) -> Unit = {}
+    onDrillWeakCells: (Set<String>) -> Unit = {},
+    onOpenPronunciation: () -> Unit = {},
+    onResetLessonProgress: (() -> Unit)? = null
 ) {
+    var showResetLessonDialog by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -138,10 +148,11 @@ fun LessonDetailScreen(
         DetailActionRow(
             badgeContent = {
                 Text(
-                    text = "${lesson.correctAnswersInLast100}%",
+                    text = "${lesson.vocabLearnedPercent}%",
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp
+                    fontSize = 12.sp,
+                    modifier = Modifier.testTag("vocab_learned_badge")
                 )
             },
             badgeColor = Color(0xFFD97706),
@@ -173,11 +184,76 @@ fun LessonDetailScreen(
             testTag = "action_grammar_matrix"
         )
 
+        HorizontalDivider(
+            modifier = Modifier.padding(start = 72.dp, end = 16.dp),
+            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+        )
+
+        // Module row 4: "Произношение" / Oral Speech Mode
+        DetailActionRow(
+            badgeContent = {
+                Icon(
+                    imageVector = Icons.Default.Mic,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp)
+                )
+            },
+            badgeColor = AccentIndigo,
+            title = "Произношение",
+            subtitle = "Устная практика перевода с микрофоном",
+            onClick = onOpenPronunciation,
+            testTag = "action_pronunciation_drill"
+        )
+
         Spacer(modifier = Modifier.height(16.dp))
 
         MatrixHeatmapSection(
             matrixStatsJson = lesson.matrixStatsJson,
             onDrillWeakCells = onDrillWeakCells
+        )
+
+        if (onResetLessonProgress != null) {
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = { showResetLessonDialog = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .height(48.dp)
+                    .testTag("reset_lesson_progress_button"),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorCoral),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Text("Сбросить прогресс урока", fontWeight = FontWeight.Bold)
+            }
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+
+    if (showResetLessonDialog && onResetLessonProgress != null) {
+        AlertDialog(
+            onDismissRequest = { showResetLessonDialog = false },
+            title = { Text("Сбросить прогресс урока?") },
+            text = {
+                Text("Оценка, ответы за последние 100 попыток и статистика матрицы 3x3 этого урока будут обнулены.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showResetLessonDialog = false
+                        onResetLessonProgress()
+                    },
+                    modifier = Modifier.testTag("confirm_reset_lesson_progress_button")
+                ) {
+                    Text("Сбросить", color = ErrorCoral, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetLessonDialog = false }) {
+                    Text("Отмена")
+                }
+            }
         )
     }
 }

@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.LessonEntity
+import com.example.data.settings.InputDifficultyMode
 import com.example.ui.screens.CurriculumScreen
 import com.example.ui.screens.GrammarMatrixScreen
 import com.example.ui.screens.ImportExportScreen
@@ -61,7 +62,11 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AppNavigation(viewModel: LanguageLearnerViewModel) {
     val backStack = remember { mutableStateListOf<Screen>(Screen.Curriculum) }
+    val allLessons by viewModel.allLessons.collectAsStateWithLifecycle()
     val currentScreen = backStack.lastOrNull() ?: Screen.Curriculum
+
+    fun liveLesson(fallback: LessonEntity): LessonEntity =
+        allLessons.firstOrNull { it.id == fallback.id } ?: fallback
 
     fun navigateTo(screen: Screen) {
         backStack.add(screen)
@@ -91,22 +96,31 @@ fun AppNavigation(viewModel: LanguageLearnerViewModel) {
 
         is Screen.LessonDetail -> {
             BackHandler { navigateBack() }
+            val currentLesson = liveLesson(screen.lesson)
             LessonDetailScreen(
-                lesson = screen.lesson,
+                lesson = currentLesson,
                 onBack = { navigateBack() },
                 onOpenSentencePractice = {
                     viewModel.clearWeakCellFilter()
-                    navigateTo(Screen.SentencePractice(screen.lesson))
+                    navigateTo(Screen.SentencePractice(currentLesson))
                 },
                 onDrillWeakCells = { weakCoords ->
                     viewModel.setWeakCellFilter(weakCoords)
-                    navigateTo(Screen.SentencePractice(screen.lesson))
+                    navigateTo(Screen.SentencePractice(currentLesson))
                 },
                 onOpenVocabDrill = {
-                    navigateTo(Screen.VocabDrill(screen.lesson))
+                    navigateTo(Screen.VocabDrill(currentLesson))
                 },
                 onOpenGrammarMatrix = {
-                    navigateTo(Screen.GrammarMatrix(screen.lesson))
+                    navigateTo(Screen.GrammarMatrix(currentLesson))
+                },
+                onOpenPronunciation = {
+                    viewModel.setInputDifficultyMode(InputDifficultyMode.SPEECH)
+                    viewModel.clearWeakCellFilter()
+                    navigateTo(Screen.SentencePractice(currentLesson))
+                },
+                onResetLessonProgress = {
+                    viewModel.resetLessonProgress(currentLesson.id)
                 }
             )
         }
