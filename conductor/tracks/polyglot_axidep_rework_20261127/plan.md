@@ -46,11 +46,11 @@
 - [x] Task: Conductor - User Manual Verification 'Phase 3: Endless Sentence Trainer, `"Ой, ошибся"` Undo, Auto-Check/Advance & Context-Synced `3x3` Hints' (Protocol in workflow.md)
 
 ## Phase 4: Multi-Lesson Exam Mode (`Экзамен`), Offline Pronunciation Mode (`Произношение`) & Dashboard UI
-- [~] Task: Implement `SpeechRecognitionHelper` and `SPEECH` oral input mode
-    - [~] Write failing unit and UI tests for Serbian Cyrillic-to-Latin Vukova-Gajeva transliteration, top-5 hypothesis matching, `AudioController.stop()` pre-listen handoff, `ERROR_SPEECH_TIMEOUT` non-penalty, and permission/unavailable fallback to `TILES`
-    - [ ] Declare `android.permission.RECORD_AUDIO` in `AndroidManifest.xml`, implement `SpeechRecognitionHelper.kt`, and integrate `SPEECH` mode into `SentencePracticeScreen.kt`
-    - [ ] Run unit and Compose UI tests and verify >80% coverage
-- [ ] Task: Implement `ExamScreen` (`Экзамен`) and exam history persistence
+- [x] Task: Implement `SpeechRecognitionHelper` and `SPEECH` oral input mode (4039df5)
+    - [x] Write failing unit and UI tests for Serbian Cyrillic-to-Latin Vukova-Gajeva transliteration, top-5 hypothesis matching, `AudioController.stop()` pre-listen handoff, `ERROR_SPEECH_TIMEOUT` non-penalty, and permission/unavailable fallback to `TILES`
+    - [x] Declare `android.permission.RECORD_AUDIO` in `AndroidManifest.xml`, implement `SpeechRecognitionHelper.kt`, and integrate `SPEECH` mode into `SentencePracticeScreen.kt`
+    - [x] Run unit and Compose UI tests and verify >80% coverage
+- [~] Task: Implement `ExamScreen` (`Экзамен`) and exam history persistence
     - [ ] Write failing unit and Robolectric Compose UI tests (`ExamModeTest`) for unlocked-only lesson multi-selection, `10 * K` interleaved task generation, hidden `?` hints, `"Ой, ошибся"` + `autoCheckEnabled`/`autoAdvanceEnabled` support, isolated `ExamSessionEntity` grading, and `"Повторить урок N"` navigation
     - [ ] Implement `ExamScreen.kt` and exam session state in `LanguageLearnerViewModel.kt` and `CurriculumRepository.kt`
     - [ ] Run unit and Compose UI tests and refactor
