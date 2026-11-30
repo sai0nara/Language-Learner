@@ -6,7 +6,13 @@ import android.speech.tts.TextToSpeech
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.AppDatabase
 import com.example.data.model.ConjugationCell
@@ -14,6 +20,7 @@ import com.example.data.model.ConjugationMatrixData
 import com.example.data.model.GrammarGuideEntity
 import com.example.data.model.LessonEntity
 import com.example.ui.screens.GrammarMatrixScreen
+import com.example.ui.screens.GrammarQuickHintSheet
 import com.example.ui.theme.LanguageLearnerTheme
 import com.example.ui.viewmodel.LanguageLearnerViewModel
 import com.squareup.moshi.Moshi
@@ -21,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -542,5 +550,97 @@ class GrammarMatrixTest {
         page.assertDetailCardDisplayed()
             .assertTextDisplayed("Da li ću sutra raditi?")
             .assertTextDisplayed("Буду ли я работать завтра?")
+    }
+
+    @Test
+    fun `TC-019 GrammarQuickHintSheet pre-selects FUTURE INTERROGATIVE cell and plays audio`() {
+        val guide = GrammarGuideEntity(
+            id = "guide_qh_1",
+            lessonId = "lesson_qh_1",
+            title = "Глагол радити",
+            summary = "Сводка",
+            explanationMarkdown = "Будущее время и вопрос",
+            matrixJson = matrixAdapter.toJson(
+                ConjugationMatrixData("Радити", "Raditi", "Работать", cells = buildNineCells())
+            )
+        )
+        var playedAudio = ""
+        var dismissed = false
+
+        composeRule.setContent {
+            LanguageLearnerTheme {
+                GrammarQuickHintSheet(
+                    grammarGuide = guide,
+                    highlightTense = "FUTURE",
+                    highlightForm = "INTERROGATIVE",
+                    activeHint = "Вопросительная форма будущего времени",
+                    onPlayAudio = { playedAudio = it },
+                    onDismiss = { dismissed = true }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("grammar_quick_hint_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_hint_banner").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Вопросительная форма будущего времени").assertIsDisplayed()
+        composeRule.onNodeWithTag("selected_matrix_cell_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Da li ću sutra raditi?").assertIsDisplayed()
+        composeRule.onNodeWithText("Буду ли я работать завтра?").assertIsDisplayed()
+
+        composeRule.onNodeWithContentDescription("Озвучить пример").performClick()
+        assertEquals("Da li ću sutra raditi?", playedAudio)
+
+        composeRule.onNodeWithTag("dismiss_quick_hint_button").performClick()
+        assertTrue(dismissed)
+    }
+
+    @Test
+    fun `TC-020 GrammarQuickHintSheet pre-selects PAST NEGATIVE cell on initial render`() {
+        val guide = GrammarGuideEntity(
+            id = "guide_qh_2",
+            lessonId = "lesson_qh_2",
+            title = "Глагол радити",
+            summary = "Сводка",
+            explanationMarkdown = "Перфекат",
+            matrixJson = matrixAdapter.toJson(
+                ConjugationMatrixData("Радити", "Raditi", "Работать", cells = buildNineCells())
+            )
+        )
+
+        composeRule.setContent {
+            LanguageLearnerTheme {
+                GrammarQuickHintSheet(
+                    grammarGuide = guide,
+                    highlightTense = "PAST",
+                    highlightForm = "NEGATIVE",
+                    onPlayAudio = {},
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("selected_matrix_cell_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Ja nisam juče radio.").assertIsDisplayed()
+        composeRule.onNodeWithText("Я вчера не работал.").assertIsDisplayed()
+    }
+
+    @Test
+    fun `TC-021 GrammarQuickHintSheet renders FallbackMatrixTable safely when guide is null`() {
+        composeRule.setContent {
+            LanguageLearnerTheme {
+                GrammarQuickHintSheet(
+                    grammarGuide = null,
+                    highlightTense = "PRESENT",
+                    highlightForm = "AFFIRMATIVE",
+                    activeHint = "Порядок слов",
+                    onPlayAudio = {},
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("grammar_quick_hint_sheet").assertIsDisplayed()
+        composeRule.onNodeWithText("Матрица спряжения сербского глагола:").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Порядок слов").assertIsDisplayed()
     }
 }
