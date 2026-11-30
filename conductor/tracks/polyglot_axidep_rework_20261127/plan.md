@@ -39,10 +39,10 @@
     - [x] Write failing Robolectric Compose UI tests in `GrammarMatrixTest` verifying `(matrixTense, matrixForm)` cell pre-selection and fallback table safety
     - [x] Implement reusable `GrammarQuickHintSheet` in `GrammarMatrixScreen.kt`
     - [x] Run Compose UI tests and refactor
-- [~] Task: Upgrade `SentencePracticeScreen` for endless loop, `"Ой, ошибся"`, auto-check/advance, per-word audio, and `KEYBOARD` mode
-    - [~] Write failing Robolectric Compose UI tests in `SentencePracticeTest` for endless prompt generation, `"Ой, ошибся"` (`undo_last_word_button`), `autoCheckEnabled` (`true` vs `false`), `autoAdvanceEnabled` (`true` vs `"Дальше"`), `speakSelectedWordsEnabled` / `speakFullSentenceEnabled` gating, `?` assisted `0`-credit rule, and `KEYBOARD` input mode
-    - [ ] Implement upgraded trainer mechanics in `SentencePracticeScreen.kt` and `LanguageLearnerViewModel.kt`
-    - [ ] Run Compose UI tests and refactor
+- [x] Task: Upgrade `SentencePracticeScreen` for endless loop, `"Ой, ошибся"`, auto-check/advance, per-word audio, and `KEYBOARD` mode (c38db8d)
+    - [x] Write failing Robolectric Compose UI tests in `SentencePracticeTest` for endless prompt generation, `"Ой, ошибся"` (`undo_last_word_button`), `autoCheckEnabled` (`true` vs `false`), `autoAdvanceEnabled` (`true` vs `"Дальше"`), `speakSelectedWordsEnabled` / `speakFullSentenceEnabled` gating, `?` assisted `0`-credit rule, and `KEYBOARD` input mode
+    - [x] Implement upgraded trainer mechanics in `SentencePracticeScreen.kt` and `LanguageLearnerViewModel.kt`
+    - [x] Run Compose UI tests and refactor
 - [ ] Task: Conductor - User Manual Verification 'Phase 3: Endless Sentence Trainer, `"Ой, ошибся"` Undo, Auto-Check/Advance & Context-Synced `3x3` Hints' (Protocol in workflow.md)
 
 ## Phase 4: Multi-Lesson Exam Mode (`Экзамен`), Offline Pronunciation Mode (`Произношение`) & Dashboard UI
