@@ -31,12 +31,12 @@
 - [x] Task: Conductor - User Manual Verification 'Phase 2: Polyglot Words 0–5 Point Ladder, Browsable Словарь & 1d -> 2d -> 7d Verification' (Protocol in workflow.md)
 
 ## Phase 3: Endless Sentence Trainer, `"Ой, ошибся"` Undo, Auto-Check/Advance & Context-Synced `3x3` Hints
-- [~] Task: Build `LessonParadigmGenerator` for `50+` combinatorial permutations per lesson
-    - [~] Write failing unit tests verifying `>= 50` distinct Affirmative / Negative / Interrogative permutations per lesson across all 16 lessons (and custom `paradigmJson`), non-repeating consecutive prompts, and disjoint morphological distractors
-    - [ ] Implement `LessonParadigmGenerator.kt` and paradigm definitions in `InitialCurriculumData.kt`
-    - [ ] Run unit tests and verify >80% coverage
-- [ ] Task: Extract context-synchronized `GrammarQuickHintSheet` in `GrammarMatrixScreen`
-    - [ ] Write failing Robolectric Compose UI tests in `GrammarMatrixTest` verifying `(matrixTense, matrixForm)` cell pre-selection and fallback table safety
+- [x] Task: Build `LessonParadigmGenerator` for `50+` combinatorial permutations per lesson (8e0dcb6)
+    - [x] Write failing unit tests verifying `>= 50` distinct Affirmative / Negative / Interrogative permutations per lesson across all 16 lessons (and custom `paradigmJson`), non-repeating consecutive prompts, and disjoint morphological distractors
+    - [x] Implement `LessonParadigmGenerator.kt` and paradigm definitions in `InitialCurriculumData.kt`
+    - [x] Run unit tests and verify >80% coverage
+- [~] Task: Extract context-synchronized `GrammarQuickHintSheet` in `GrammarMatrixScreen`
+    - [~] Write failing Robolectric Compose UI tests in `GrammarMatrixTest` verifying `(matrixTense, matrixForm)` cell pre-selection and fallback table safety
     - [ ] Implement reusable `GrammarQuickHintSheet` in `GrammarMatrixScreen.kt`
     - [ ] Run Compose UI tests and refactor
 - [ ] Task: Upgrade `SentencePracticeScreen` for endless loop, `"Ой, ошибся"`, auto-check/advance, per-word audio, and `KEYBOARD` mode
