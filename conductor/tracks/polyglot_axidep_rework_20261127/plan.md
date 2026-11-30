@@ -15,7 +15,7 @@
     - [x] Run unit tests and refactor
 - [x] Task: Conductor - User Manual Verification 'Phase 1: Schema Evolution, Trainer Settings & Classic Polyglot Progression' (Protocol in workflow.md)
 
-## Phase 2: Polyglot Words `0–5` Point Ladder, Browsable `Словарь` & `1d -> 2d -> 7d` Verification
+## Phase 2: Polyglot Words `0–5` Point Ladder, Browsable `Словарь` & `1d -> 2d -> 7d` Verification [checkpoint: e422e88]
 - [x] Task: Replace FSRS v5 in `SpacedRepetitionAlgorithm` with deterministic Polyglot Words state machine (e12716a)
     - [x] Write failing unit tests in `SpacedRepetitionTest` for `UNSEEN -> LEARNING (0..3) -> VERIFYING_1D (4, +24h) -> VERIFYING_2D (4, +48h) -> VERIFYING_7D (4, +168h) -> LEARNED (5)`, `-2` mistake/peek rollback (`4 -> 2`, clamped at `0`), and `<= 15`-word active batch replenishment
     - [x] Implement Polyglot Words state transitions, batch selection, and due-queue ordering in `SpacedRepetitionAlgorithm.kt` and `CurriculumRepository.kt`
@@ -28,11 +28,11 @@
     - [x] Write failing Robolectric Compose UI tests verifying due unlocked-lesson `VERIFYING_*` queue ordering, `2x2` verification quiz without manual 4-grade buttons, `-2` rollback on error, and clean-queue summary
     - [x] Implement updated verification quiz flow in `SpacedRepetitionScreen.kt`
     - [x] Run Compose UI tests and refactor
-- [ ] Task: Conductor - User Manual Verification 'Phase 2: Polyglot Words 0–5 Point Ladder, Browsable Словарь & 1d -> 2d -> 7d Verification' (Protocol in workflow.md)
+- [x] Task: Conductor - User Manual Verification 'Phase 2: Polyglot Words 0–5 Point Ladder, Browsable Словарь & 1d -> 2d -> 7d Verification' (Protocol in workflow.md)
 
 ## Phase 3: Endless Sentence Trainer, `"Ой, ошибся"` Undo, Auto-Check/Advance & Context-Synced `3x3` Hints
-- [ ] Task: Build `LessonParadigmGenerator` for `50+` combinatorial permutations per lesson
-    - [ ] Write failing unit tests verifying `>= 50` distinct Affirmative / Negative / Interrogative permutations per lesson across all 16 lessons (and custom `paradigmJson`), non-repeating consecutive prompts, and disjoint morphological distractors
+- [~] Task: Build `LessonParadigmGenerator` for `50+` combinatorial permutations per lesson
+    - [~] Write failing unit tests verifying `>= 50` distinct Affirmative / Negative / Interrogative permutations per lesson across all 16 lessons (and custom `paradigmJson`), non-repeating consecutive prompts, and disjoint morphological distractors
     - [ ] Implement `LessonParadigmGenerator.kt` and paradigm definitions in `InitialCurriculumData.kt`
     - [ ] Run unit tests and verify >80% coverage
 - [ ] Task: Extract context-synchronized `GrammarQuickHintSheet` in `GrammarMatrixScreen`
