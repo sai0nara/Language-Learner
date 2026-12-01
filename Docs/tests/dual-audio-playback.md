@@ -2,7 +2,7 @@
 
 > Verifies `audioUri` persistence across imports, `MediaPlayer`-first with locale fallback TTS (`sr_RS -> hr_HR -> default`), speech preference gating (`speakSelectedWordsEnabled`, `speakFullSentenceEnabled`), and pre-listen `AudioController.stop()` mic handoff.
 
-Last updated: 2026-11-30
+Last updated: 2026-12-01
 
 ## Automated coverage
 
