@@ -46,7 +46,7 @@ class AudioPlaybackDriver(private val app: Application) {
     }
 
     fun playViaViewModelRoute(text: String, audioUri: String, isTargetLanguage: Boolean) {
-        val locale = if (isTargetLanguage) Locale("sr", "RS") else Locale("ru", "RU")
+        val locale = if (isTargetLanguage) Locale.forLanguageTag("sr-RS") else Locale.forLanguageTag("ru-RU")
         controller.speak(text, audioUri, locale)
     }
 

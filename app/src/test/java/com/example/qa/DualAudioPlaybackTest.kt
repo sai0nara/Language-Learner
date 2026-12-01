@@ -74,7 +74,7 @@ class DualAudioPlaybackTest {
         // Assert
         assertEquals("Добар дан", driver.shadowTts().lastSpokenText)
         assertEquals(TextToSpeech.QUEUE_FLUSH, driver.shadowTts().queueMode)
-        assertEquals(Locale("sr", "RS"), driver.shadowTts().currentLanguage)
+        assertEquals(Locale.forLanguageTag("sr-RS"), driver.shadowTts().currentLanguage)
     }
 
     @Test
@@ -88,14 +88,14 @@ class DualAudioPlaybackTest {
         // Assert
         assertEquals("Спасибо", driver.shadowTts().lastSpokenText)
         assertEquals(TextToSpeech.QUEUE_FLUSH, driver.shadowTts().queueMode)
-        assertEquals(Locale("ru", "RU"), driver.shadowTts().currentLanguage)
+        assertEquals(Locale.forLanguageTag("ru-RU"), driver.shadowTts().currentLanguage)
     }
 
     @Test
     fun `TC-005 non-existent audioUri falls back to TTS when sr_RS missing`() {
         // Arrange
         driver.markTtsReady(TextToSpeech.SUCCESS)
-        driver.controller.setLanguage(Locale("hr", "HR"))
+        driver.controller.setLanguage(Locale.forLanguageTag("hr-HR"))
 
         // Act
         driver.playViaViewModelRoute("Хвала", "/local/missing.mp3", isTargetLanguage = true)
@@ -168,7 +168,7 @@ class DualAudioPlaybackTest {
 
         // Assert
         assertEquals("Да", driver.shadowTts().lastSpokenText)
-        assertEquals(Locale("ru", "RU"), driver.shadowTts().currentLanguage)
+        assertEquals(Locale.forLanguageTag("ru-RU"), driver.shadowTts().currentLanguage)
     }
 
     @Test
@@ -181,7 +181,7 @@ class DualAudioPlaybackTest {
 
         // Assert
         assertEquals("Нет", driver.shadowTts().lastSpokenText)
-        assertEquals(Locale("ru", "RU"), driver.shadowTts().currentLanguage)
+        assertEquals(Locale.forLanguageTag("ru-RU"), driver.shadowTts().currentLanguage)
     }
 
     @Test
@@ -207,7 +207,7 @@ class DualAudioPlaybackTest {
 
         // Assert
         assertEquals("Јесам", driver.shadowTts().lastSpokenText)
-        assertEquals(Locale("sr", "RS"), driver.shadowTts().currentLanguage)
+        assertEquals(Locale.forLanguageTag("sr-RS"), driver.shadowTts().currentLanguage)
     }
 
     @Test
@@ -246,7 +246,7 @@ class DualAudioPlaybackTest {
 
         // Assert
         assertEquals("Делаю", driver.shadowTts().lastSpokenText)
-        assertEquals(Locale("ru", "RU"), driver.shadowTts().currentLanguage)
+        assertEquals(Locale.forLanguageTag("ru-RU"), driver.shadowTts().currentLanguage)
     }
 
     @Test
@@ -259,7 +259,7 @@ class DualAudioPlaybackTest {
 
         // Assert
         assertEquals("Книга", driver.shadowTts().lastSpokenText)
-        assertEquals(Locale("ru", "RU"), driver.shadowTts().currentLanguage)
+        assertEquals(Locale.forLanguageTag("ru-RU"), driver.shadowTts().currentLanguage)
     }
 
     @Test
@@ -299,7 +299,7 @@ class DualAudioPlaybackTest {
 
         // Assert
         assertEquals(unicodeText, driver.shadowTts().lastSpokenText)
-        assertEquals(Locale("sr", "RS"), driver.shadowTts().currentLanguage)
+        assertEquals(Locale.forLanguageTag("sr-RS"), driver.shadowTts().currentLanguage)
         assertEquals(TextToSpeech.QUEUE_FLUSH, driver.shadowTts().queueMode)
     }
 

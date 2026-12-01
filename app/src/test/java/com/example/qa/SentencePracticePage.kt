@@ -1,5 +1,6 @@
 package com.example.qa
 
+import androidx.activity.ComponentDialog
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -59,7 +60,12 @@ class SentencePracticePage(private val composeRule: ComposeContentTestRule) {
     }
 
     fun dismissDialogViaBackPress(): SentencePracticePage = apply {
-        ShadowDialog.getLatestDialog()?.onBackPressed()
+        val dialog = ShadowDialog.getLatestDialog()
+        if (dialog is ComponentDialog) {
+            dialog.onBackPressedDispatcher.onBackPressed()
+        } else {
+            dialog?.dismiss()
+        }
         composeRule.waitForIdle()
     }
 
