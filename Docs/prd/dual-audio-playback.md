@@ -2,7 +2,7 @@
 
 > Provides custom audio file/URI playback with automatic offline Android Text-to-Speech (TTS) fallback and independent per-word / full-sentence voice settings across all Polyglot trainers.
 
-Last updated: 2026-11-30
+Last updated: 2026-12-01
 
 ## Overview
 

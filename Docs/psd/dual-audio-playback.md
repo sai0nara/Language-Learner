@@ -2,7 +2,7 @@
 
 > Dual-path audio engine in `AudioController` combining Android `MediaPlayer` for custom URIs with locale-aware `TextToSpeech` fallback, preference-gated auto-speech (`speakSelectedWordsEnabled`, `speakFullSentenceEnabled`), and pre-listen `stop()` coordination with `SpeechRecognizerController`.
 
-Last updated: 2026-11-30
+Last updated: 2026-12-01
 
 ## Overview
 
